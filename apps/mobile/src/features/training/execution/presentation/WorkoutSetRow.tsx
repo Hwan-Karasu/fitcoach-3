@@ -321,9 +321,10 @@ export const SetRow = memo(function SetRow({ scopeKey, exercise, set, position, 
       accessibilityLabel={onTransfer === null ? "Прошлого результата нет" : `${label} ${text}`}
       onPress={onTransfer ?? undefined}>
       {({ pressed }) => (
-        <View style={[styles.previousSurface, { minHeight: columns.control }, onTransfer === null ? null : {
-          borderWidth: 1, borderColor: withAlpha(colors.accentInk, 0.45),
-          backgroundColor: withAlpha(colors.accentInk, pressed ? 0.22 : 0.1),
+        <View collapsable={false} style={[styles.previousSurface, {
+          minHeight: columns.control,
+          borderColor: onTransfer === null ? "transparent" : withAlpha(colors.accentInk, 0.45),
+          backgroundColor: onTransfer === null ? "transparent" : withAlpha(colors.accentInk, pressed ? 0.22 : 0.1),
         }]}>
           <Text style={[styles.previousText, { color: onTransfer === null ? colors.textMuted : colors.accentInk }]}>{text}</Text>
         </View>

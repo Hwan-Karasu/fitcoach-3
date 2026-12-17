@@ -64,7 +64,8 @@ export const styles = StyleSheet.create({
   controlSurface: { alignSelf: "stretch", borderRadius: 9, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   markerText: { fontFamily: fonts.bold, fontSize: 15, textAlign: "center", includeFontPadding: false },
   plan: { fontFamily: fonts.semibold, fontSize: 12, textAlign: "center", includeFontPadding: false },
-  previousSurface: { alignSelf: "stretch", borderRadius: 9, paddingHorizontal: 1, paddingVertical: 1, justifyContent: "center" },
+  // Keep the native border geometry when a reused row gains or loses its previous result.
+  previousSurface: { alignSelf: "stretch", borderRadius: 9, borderWidth: 1, paddingHorizontal: 1, paddingVertical: 1, justifyContent: "center" },
   previousText: { fontFamily: fonts.semibold, fontSize: 12, textAlign: "center", includeFontPadding: false },
   instructionText: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, borderLeftWidth: 2, paddingLeft: 8,
     marginHorizontal: 2, marginBottom: 2 },
