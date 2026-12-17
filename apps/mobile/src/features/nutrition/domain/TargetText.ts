@@ -1,4 +1,4 @@
-import { formatDecimalX10, parseDecimalX10 } from "./FoodRules.ts";
+import { formatNutrientX100, parseNutrientX100 } from "./NutrientPrecision.ts";
 import type { TargetRange } from "./TargetModel.ts";
 
 /**
@@ -12,15 +12,15 @@ export function parseTargetText(text: string): TargetRange | null | "invalid" {
   if (/\s/u.test(normalized)) return "invalid";
   const parts = normalized.split(/[-–—]/u);
   if (parts.length > 2 || parts.some((part) => part === "")) return "invalid";
-  const values = parts.map((part) => parseDecimalX10(part));
+  const values = parts.map((part) => parseNutrientX100(part));
   if (values.some((value) => value === null)) return "invalid";
   const min = values[0] as number;
   const max = (values[1] ?? values[0]) as number;
-  return min > max ? "invalid" : { minX10: min, maxX10: max };
+  return min > max ? "invalid" : { minX100: min, maxX100: max };
 }
 
 /** Обратное преобразование для поля ввода: равные границы — одно число, иначе «мин-макс». */
 export function formatTargetText(range: TargetRange | null): string {
   if (range === null) return "";
-  return range.minX10 === range.maxX10 ? formatDecimalX10(range.minX10) : `${formatDecimalX10(range.minX10)}-${formatDecimalX10(range.maxX10)}`;
+  return range.minX100 === range.maxX100 ? formatNutrientX100(range.minX100) : `${formatNutrientX100(range.minX100)}-${formatNutrientX100(range.maxX100)}`;
 }

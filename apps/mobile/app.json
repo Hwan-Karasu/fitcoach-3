@@ -8,7 +8,7 @@
     "orientation": "portrait",
     "android": {
       "package": "com.fitcoach.v3",
-      "versionCode": 63,
+      "versionCode": 78,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "backgroundImage": "./assets/brand/background.png",
@@ -36,6 +36,7 @@
         "android": { "drawable": { "icon": "./assets/brand/splash-empty.xml", "darkIcon": "./assets/brand/splash-empty.xml" } }
       }],
       ["expo-image-picker", { "microphonePermission": false }],
+      ["expo-camera", { "microphonePermission": false, "recordAudioAndroid": false, "barcodeScannerEnabled": false }],
       ["expo-notifications", { "icon": "./assets/brand/notification-icon.png", "color": "#1FC8F2" }],
       ["./plugins/withNotificationLargeIcon.cjs", { "icon": "./assets/brand/notification-large-icon.png" }],
       "@react-native-community/datetimepicker",

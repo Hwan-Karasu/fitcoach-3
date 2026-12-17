@@ -40,7 +40,8 @@ test("UIX: миграция v5 — RPE подхода копируется в о
   const execution = new DevTrainingExecutionRepository(shared, WS);
   await execution.initialize();
   try {
-    assert.deepEqual(db.prepare("SELECT version FROM training_execution_schema_migrations ORDER BY version").all().map((row) => row["version"]), [1, 2, 3, 4, 5]);
+    assert.deepEqual(db.prepare("SELECT version FROM training_execution_schema_migrations ORDER BY version").all().map((row) => row["version"]), [1, 2, 3, 4, 5, 6, 7]);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM training_performed_sets WHERE history_context IS NOT NULL").get()?.n, 0);
     const rpes = db.prepare("SELECT set_id, side, rpe, reps, load_grams FROM training_performed_sides ORDER BY set_id, side").all().map((row) => ({ ...row }));
     assert.deepEqual(rpes, [
       { set_id: "f-sided", side: "L", rpe: 8, reps: 10, load_grams: 40_000 }, { set_id: "f-sided", side: "R", rpe: 8, reps: 9, load_grams: 38_000 },

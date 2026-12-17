@@ -248,8 +248,13 @@ export function ClientExerciseScreen({ clientId, exerciseId, history, exercises,
     <View style={styles.pad}><InlineNotice kind="error">Не удалось загрузить историю упражнения.</InlineNotice></View></View>;
   if (entries === null) return <View style={[styles.screen, { backgroundColor: colors.canvas }]}>{tabs}<LoadingState label="Собираем историю…" /></View>;
   // Период общий для «Истории» и «Прогресса» (UX-контракт истории v1.2): одна область данных на обе вкладки.
-  const filters = <HistoryFilterBar entries={own} filter={filter} onChange={setFilter}
-    trailing={<PeriodPill grow value={period} today={rangeFor(now, 1).to} onChange={setPeriod} />} />;
+  const resetProgressSelection = () => {
+    setSelectedKey(null);
+    setChartReset((value) => value + 1);
+  };
+  const filters = <HistoryFilterBar entries={own} filter={filter} onChange={(value) => { setFilter(value); resetProgressSelection(); }}
+    trailing={<PeriodPill grow value={period} today={rangeFor(now, 1).to}
+      onChange={(value) => { setPeriod(value); resetProgressSelection(); }} />} />;
 
   if (tab === "history") {
     return (
@@ -280,7 +285,7 @@ export function ClientExerciseScreen({ clientId, exerciseId, history, exercises,
           {filters}
           {/* Показатели — один ряд: сегменты по ширине подписи, шрифт ужимается, а не переносится. */}
           {metrics.length > 1 && metric !== null ? <SegmentedControl compact fit items={metrics.map((item) => ({ id: item, label: metricTabLabels[item] }))}
-            selectedId={metric} onSelect={setChosen} /> : null}
+            selectedId={metric} onSelect={(value) => { if (value !== metric) { setChosen(value); resetProgressSelection(); } }} /> : null}
         </View>
         {metric === null ? <EmptyState reason="no-data" title="Прогресс не строится"
           body="У этого упражнения нет величин для графика." /> : points.length === 0 ? <EmptyState reason="no-data" title="Нет данных"

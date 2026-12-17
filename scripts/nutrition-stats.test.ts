@@ -1,4 +1,4 @@
-import { averageTargetX10 } from "../apps/mobile/src/features/nutrition/domain/NutritionStats.ts";
+import { averageTargetX100 } from "../apps/mobile/src/features/nutrition/domain/NutritionStats.ts";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -16,16 +16,16 @@ import { nodeSqlitePort } from "./support/node-sqlite-port.ts";
 const WS = "synthetic-workspace-a";
 const NOW = new Date("2026-10-20T10:00:00.000Z");
 
-const none: Nutrients = { kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null };
+const none: Nutrients = { kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null };
 let n = 0;
 /** Пищевая запись с заданными итогами «съедено» (ккал и белок в целых единицах, остальное неизвестно). */
 function entry(localDate: string, kcal: number | null, protein: number | null = null): DiaryEntry {
   n += 1;
-  const eaten: Nutrients = { ...none, kcalX10: kcal === null ? null : kcal * 10, proteinX10: protein === null ? null : protein * 10 };
+  const eaten: Nutrients = { ...none, kcalX100: kcal === null ? null : kcal * 100, proteinX100: protein === null ? null : protein * 100 };
   return { id: `e${n}`, clientId: "c", localDate, slot: "LUNCH", position: n, revision: 1,
     snapshot: { source: { kind: "FOOD", id: "f" }, name: "Еда", brand: null, basis: { unit: "G", amountX10: 1000 }, perBasis: eaten, quantityX10: 1000, eaten, ingredients: [] } };
 }
-const range = (min: number, max: number) => ({ minX10: min * 10, maxX10: max * 10 });
+const range = (min: number, max: number) => ({ minX100: min * 100, maxX100: max * 100 });
 const corridors = (kcal: [number, number] | null, protein: [number, number] | null = null): Corridors =>
   ({ kcal: kcal === null ? null : range(...kcal), protein: protein === null ? null : range(...protein), fat: null, carbs: null });
 const everyDay = (effectiveFrom: string, day: Corridors): TargetVersion => ({ id: "v", clientId: "c", effectiveFrom, revision: 1, days: Array(7).fill(day) });
@@ -35,11 +35,11 @@ test("N04 §49.22.2: две даты с записями 450 и 2100 ккал в
     entries: [entry("2026-10-20", 450), entry("2026-10-23", 2100)] });
   assert.equal(stats.periodDays, 7);
   assert.equal(stats.accountedDays, 2);
-  assert.equal(stats.metrics.kcal.averageX10, 12750);
+  assert.equal(stats.metrics.kcal.averageX100, 127500);
   assert.equal(stats.metrics.kcal.daysWithValue, 2);
   assert.equal(stats.metrics.kcal.hitPercentX10, null, "целей нет — «—», а не 0 %");
   assert.equal(stats.days.filter((day) => day.accounted).length, 2);
-  assert.equal(stats.days[0]?.valuesX10.kcal, null, "пустой день — не 0 ккал");
+  assert.equal(stats.days[0]?.valuesX100.kcal, null, "пустой день — не 0 ккал");
 });
 
 test("N04 §49.22.2: 10 дат с едой, у 8 есть цель; 5 из 8 в коридоре → 62,5 %", () => {
@@ -60,13 +60,13 @@ test("N04 §49.22.2: неизвестный белок в день — день 
     entries: [entry("2026-10-19", 2000, 150), entry("2026-10-20", 2000, null)] });
   assert.deepEqual([stats.metrics.kcal.compared, stats.metrics.kcal.inRange], [2, 2]);
   assert.deepEqual([stats.metrics.protein.compared, stats.metrics.protein.inRange, stats.metrics.protein.daysWithValue], [1, 1, 1]);
-  assert.equal(stats.metrics.protein.averageX10, 1500, "среднее по одному известному дню — 150 г");
+  assert.equal(stats.metrics.protein.averageX100, 15000, "среднее по одному известному дню — 150 г");
   assert.equal(stats.days[1]?.verdicts.protein, "UNKNOWN");
 });
 
 test("N04: период без единой записи — «нет данных», а не нули; исключение даты и история целей учитываются по датам", () => {
   const empty = computeNutritionStats({ from: "2026-10-19", to: "2026-10-21", versions: [], exceptions: [], entries: [] });
-  assert.deepEqual([empty.accountedDays, empty.metrics.kcal.averageX10, empty.metrics.kcal.compared], [0, null, 0]);
+  assert.deepEqual([empty.accountedDays, empty.metrics.kcal.averageX100, empty.metrics.kcal.compared], [0, null, 0]);
 
   const stats = computeNutritionStats({ from: "2026-10-14", to: "2026-10-15",
     versions: [everyDay("2026-10-01", corridors([2000, 2200])), { ...everyDay("2026-10-15", corridors([1800, 1900])), id: "v2" }],
@@ -85,13 +85,13 @@ test("N04 §49.22.1.7: вода не создаёт учёт, удаление �
   await diary.initialize();
   try {
     const client = await clients.create({ displayName: "SyntheticA" });
-    const oats: FoodProduct = { id: "oats", name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600, revision: 1, archivedAt: null };
+    const oats: FoodProduct = { id: "oats", name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000, revision: 1, archivedAt: null };
     const period = { from: "2026-10-19", to: "2026-10-21", versions: [], exceptions: [] };
     await diary.setWater(client.id, "2026-10-20", 500, NOW);
     assert.equal(computeNutritionStats({ ...period, entries: await diary.listEntries(client.id, period.from, period.to) }).accountedDays, 0, "только вода");
     const eaten = await diary.addEntry(client.id, { localDate: "2026-10-20", slot: "LUNCH", snapshot: snapshotOfFood(oats, 500) }, NOW);
     const withFood = computeNutritionStats({ ...period, entries: await diary.listEntries(client.id, period.from, period.to) });
-    assert.deepEqual([withFood.accountedDays, withFood.metrics.kcal.averageX10], [1, 1800], "50 г овсянки: 180 ккал");
+    assert.deepEqual([withFood.accountedDays, withFood.metrics.kcal.averageX100], [1, 18000], "50 г овсянки: 180 ккал");
     await diary.removeEntry(client.id, eaten.id, eaten.revision);
     assert.equal(computeNutritionStats({ ...period, entries: await diary.listEntries(client.id, period.from, period.to) }).accountedDays, 0);
   } finally { await diary.close(); await clients.close(); }
@@ -109,10 +109,10 @@ test("Всё время: sparse-обзор длиннее пяти лет сох
   const stats = computeNutritionStats(input);
   assert.equal(stats.days.length, 2);
   assert.equal(stats.accountedDays, 2);
-  assert.equal(stats.metrics.kcal.averageX10, 1000);
+  assert.equal(stats.metrics.kcal.averageX100, 10000);
   assert.ok(stats.periodDays > 9000);
   const empty = computeNutritionStats({ ...input, entries: [] });
-  assert.equal(empty.days.length, 0); assert.equal(empty.metrics.kcal.averageX10, null);
+  assert.equal(empty.days.length, 0); assert.equal(empty.metrics.kcal.averageX100, null);
   assert.equal(empty.periodDays, stats.periodDays);
 });
 
@@ -120,11 +120,11 @@ test("NUT-UX-PARITY-01: средняя цель периода — середи�
   const verdicts = { kcal: "UNKNOWN", protein: "UNKNOWN", fat: "UNKNOWN", carbs: "UNKNOWN" } as const;
   const values = { kcal: null, protein: null, fat: null, carbs: null };
   const none = { kcal: null, protein: null, fat: null, carbs: null };
-  const day = (localDate: string, accounted: boolean, kcal: { minX10: number; maxX10: number } | null) =>
-    ({ localDate, accounted, valuesX10: values, verdicts, targetSource: "SCHEDULE" as const, ranges: { ...none, kcal } });
-  const days = [day("2026-10-19", true, { minX10: 18000, maxX10: 22000 }), day("2026-10-20", true, { minX10: 24000, maxX10: 24000 }), day("2026-10-21", false, { minX10: 99000, maxX10: 99000 }), day("2026-10-22", true, null)];
-  assert.equal(averageTargetX10(days, "kcal"), 22000, "(20000 + 24000) / 2; не учтённый день и день без цели не входят");
-  assert.equal(averageTargetX10(days, "protein"), null);
+  const day = (localDate: string, accounted: boolean, kcal: { minX100: number; maxX100: number } | null) =>
+    ({ localDate, accounted, valuesX100: values, verdicts, targetSource: "SCHEDULE" as const, ranges: { ...none, kcal } });
+  const days = [day("2026-10-19", true, { minX100: 180000, maxX100: 220000 }), day("2026-10-20", true, { minX100: 240000, maxX100: 240000 }), day("2026-10-21", false, { minX100: 990000, maxX100: 990000 }), day("2026-10-22", true, null)];
+  assert.equal(averageTargetX100(days, "kcal"), 220000, "(20000 + 24000) / 2; не учтённый день и день без цели не входят");
+  assert.equal(averageTargetX100(days, "protein"), null);
 });
 
 test("ADR-029 NUT-001: цель дня одна для дневника и статистики — расчёт или ручная корректировка на дату", () => {
@@ -133,7 +133,7 @@ test("ADR-029 NUT-001: цель дня одна для дневника и ст�
     corridorsFor: (localDate, resolved) => corridorsForDate(resolved, versions, localDate, 2400, defaults, 75) });
   // Сохранённых версий нет: цель — расчёт (2400 ккал, белок 150), прошлые дни не «без цели».
   const plain = days("2026-10-05", "2026-10-05", [], [entry("2026-10-05", 2400, 150)]);
-  assert.deepEqual(plain.days[0]?.ranges.kcal, { minX10: 24000, maxX10: 24000 });
+  assert.deepEqual(plain.days[0]?.ranges.kcal, { minX100: 240000, maxX100: 240000 });
   assert.equal(plain.days[0]?.verdicts.kcal, "IN");
   assert.equal(dayOrientation({ source: "NONE" }, [], "2026-10-05", 2400, defaults, 75).kcal, 2400, "дневник показывает ту же цель");
   // Ручной белок 140 действует с 10.10: до этой даты — расчётный 150, после — 140.
@@ -155,8 +155,8 @@ test("ADR-029 NUT-001: цель дня одна для дневника и ст�
 
 // «Недельные средние» статистики: недели с понедельника, только учтённые дни, неизвестное не заменяется нулём.
 function dayPoint(localDate: string, accounted: boolean, values: Partial<Record<"kcal" | "protein" | "fat" | "carbs", number>>) {
-  const valuesX10 = { kcal: null, protein: null, fat: null, carbs: null, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value * 10])) };
-  return { localDate, accounted, valuesX10, verdicts: {}, targetSource: "NONE", ranges: { kcal: null, protein: null, fat: null, carbs: null } } as never;
+  const valuesX100 = { kcal: null, protein: null, fat: null, carbs: null, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value * 100])) };
+  return { localDate, accounted, valuesX100, verdicts: {}, targetSource: "NONE", ranges: { kcal: null, protein: null, fat: null, carbs: null } } as never;
 }
 
 test("недельные средние: понедельник — начало недели, новые недели сверху, незнание не ноль", async () => {
@@ -170,9 +170,9 @@ test("недельные средние: понедельник — начало
   ]);
   assert.deepEqual(weeks.map((week) => week.monday), ["2026-10-26", "2026-10-19"]);
   assert.equal(weeks[1]!.accountedDays, 3);
-  assert.deepEqual(weeks[1]!.metrics.kcal, { averageX10: 20000, daysWithValue: 3 });
-  assert.deepEqual(weeks[1]!.metrics.protein, { averageX10: 950, daysWithValue: 2 });
-  assert.deepEqual(weeks[1]!.metrics.fat, { averageX10: null, daysWithValue: 0 });
+  assert.deepEqual(weeks[1]!.metrics.kcal, { averageX100: 200000, daysWithValue: 3 });
+  assert.deepEqual(weeks[1]!.metrics.protein, { averageX100: 9500, daysWithValue: 2 });
+  assert.deepEqual(weeks[1]!.metrics.fat, { averageX100: null, daysWithValue: 0 });
   assert.equal(weeks[0]!.accountedDays, 1);
-  assert.deepEqual(weeks[0]!.metrics.kcal, { averageX10: 15000, daysWithValue: 1 });
+  assert.deepEqual(weeks[0]!.metrics.kcal, { averageX100: 150000, daysWithValue: 1 });
 });

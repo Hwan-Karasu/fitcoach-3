@@ -9,6 +9,7 @@ import { dropsForType, hasEnteredData, sidesRpeAfter, workoutStatus } from "../d
 import type { SaveSetInput, TrainingExecutionPort } from "../domain/TrainingExecutionPort.ts";
 import type { CalendarOutcomeEffect } from "../domain/WorkoutOutcomePort.ts";
 import { useWorkoutSnapshot } from "./useWorkoutSnapshot.ts";
+import { historyContext } from "../../../../shared/training-transfer/TrainingHistory.ts";
 import { SerialWriteQueue } from "../application/SerialWriteQueue.ts";
 
 /** Правка подхода; поля накладываются на последние сохранённые значения в момент записи. */
@@ -23,6 +24,9 @@ export interface SetPatch {
   readonly drops?: readonly SetValues[];
   /** Поле одного мини-сета. */
   readonly drop?: Readonly<{ index: number; fields: Partial<SetValues> }>;
+  /** Мини-сеты одной стороны одностороннего дроп-сета. */
+  readonly sideDrops?: Readonly<{ side: Side; values: readonly SetValues[] }>;
+  readonly sideDrop?: Readonly<{ side: Side; index: number; fields: Partial<SetValues> }>;
   /** Поле одной стороны одностороннего подхода. */
   readonly side?: Readonly<{ side: Side; fields: Partial<SetValues> }>;
   /** «Пред.» одностороннего подхода: переносятся только имеющиеся стороны (§48.81). */
@@ -55,7 +59,7 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
   const { clientId, programId } = slot;
   const [version, setVersion] = useState(0);
   const { stableSlot, slotKey, slotKeyRef, loadedKey, loadedKeyRef, workout, state, setState,
-    previous, mode, setMode, message, setMessage, loadFailed, displayedSlot, displayedKey, isCached, preload } = useWorkoutSnapshot(slot, plans, execution, version);
+    previous, mode, setMode, message, setMessage, loadFailed, displayedSlot, displayedKey, isCached, preload, history } = useWorkoutSnapshot(slot, plans, execution, version);
   const stateRef = useRef<WorkoutExecution | null>(null);
   const confirmedRef = useRef(onConfirmedNow);
   confirmedRef.current = onConfirmedNow;
@@ -94,7 +98,7 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
 
   // Выбор программы или порядок мезоциклов на дневник не влияют.
   useEffect(() => plans.subscribeCommittedChanges((change) => {
-    if (change.selectionOnly === true || change.orderOnly === true) return;
+    if (change.selectionOnly === true || change.historyOnly === true) return;
     if (change.clientIds.includes(clientId)) refresh();
   }), [clientId, plans, refresh]);
 
@@ -130,8 +134,9 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
   const identityOf = useCallback((exercise: PlannedExercise, set: PlannedSet, position: number) => {
     const fact = stateRef.current?.facts.get(set.id) ?? null;
     return { fact, identity: { slot: stableSlot, plannedExerciseId: exercise.id, exerciseId: exercise.exerciseId,
+      ...(history.week !== undefined && workout ? { historyContext: historyContext(history.week, workout, exercise, set) } : {}),
       plannedSetId: set.id, position, metrics: metricsOf(exercise.exerciseId) ?? [], expectedRevision: fact?.revision ?? null } };
-  }, [metricsOf, stableSlot]);
+  }, [metricsOf, stableSlot, history.week, workout]);
 
   const saveSet = useCallback((exercise: PlannedExercise, set: PlannedSet, position: number, patch: SetPatch) => {
     // Таймер запускается в контексте нажатия (слот, участник, его имя), а не того экрана, что открыт к приходу ответа.
@@ -145,6 +150,7 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
       if (drop !== undefined) drops = drops.map((item, index) => index === drop.index ? { ...item, ...drop.fields } : item);
       let sides: SaveSetInput["sides"];
       let sidesRpe: SaveSetInput["sidesRpe"];
+      let sideDrops: SaveSetInput["sideDrops"];
       if (unilateralRef.current(exercise.exerciseId)) {
         let left = fact?.sides?.left.values ?? EMPTY_VALUES;
         let right = fact?.sides?.right.values ?? EMPTY_VALUES;
@@ -154,8 +160,16 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
         if (patch.sidesFrom?.right) right = patch.sidesFrom.right;
         sides = { left, right };
         sidesRpe = sidesRpeAfter(fact, patch.sideRpe);
+        let leftDrops = dropsForType(setType, fact?.sides?.left.drops ?? []);
+        let rightDrops = dropsForType(setType, fact?.sides?.right.drops ?? []);
+        if (patch.sideDrops?.side === "L") leftDrops = patch.sideDrops.values;
+        if (patch.sideDrops?.side === "R") rightDrops = patch.sideDrops.values;
+        if (patch.sideDrop?.side === "L") leftDrops = leftDrops.map((value, index) => index === patch.sideDrop?.index ? { ...value, ...patch.sideDrop.fields } : value);
+        if (patch.sideDrop?.side === "R") rightDrops = rightDrops.map((value, index) => index === patch.sideDrop?.index ? { ...value, ...patch.sideDrop.fields } : value);
+        sideDrops = { left: leftDrops, right: rightDrops };
+        drops = [];
       }
-      const input: SaveSetInput = { ...identity, drops, sides, sidesRpe, setType,
+      const input: SaveSetInput = { ...identity, drops, sides, sidesRpe, sideDrops, setType,
         values: sides === undefined ? { ...(fact?.values ?? EMPTY_VALUES), ...patch.fields } : EMPTY_VALUES,
         rpe: patch.rpe !== undefined ? patch.rpe : fact?.rpe ?? null };
       const result = await execution.saveSet(input);
@@ -283,7 +297,7 @@ export function useWorkoutDiary(slot: WorkoutSlot, plans: TrainingPlansRepositor
 
   const started = state !== null && hasEnteredData(state.facts.values());
   return {
-    workout, state, previous, mode, message, loadFailed, displayedSlot, displayedKey, isCached, preload, retry: refresh,
+    workout, state, previous, mode, message, loadFailed, displayedSlot, displayedKey, isCached, preload, history, retry: refresh,
     /** Открыта другая неделя, её данные ещё грузятся: на экране прежние значения, ввод закрыт. */
     switching: workout !== undefined && loadedKey !== slotKey,
     status: workoutStatus(state?.session?.outcome ?? null, started),

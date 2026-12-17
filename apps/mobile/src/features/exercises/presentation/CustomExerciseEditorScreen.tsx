@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { AppButton, SearchField, StickyEditorFooter, TrainingEditorLayout, TextField } from "../../../shared/ui/components/public.ts";
+import { AppButton, AppSwitch, ConfirmDialog, SearchField, StickyEditorFooter, TrainingEditorLayout, TextField } from "../../../shared/ui/components/public.ts";
 import { usePrototypeTheme } from "../../../shared/ui/theme/PrototypeThemeProvider.tsx";
 import { fonts } from "../../../shared/ui/theme/typography.ts";
 import type { ExerciseCatalogPort } from "../domain/ExerciseCatalogPort.ts";
@@ -20,6 +20,7 @@ const errors: Readonly<Record<string, string>> = {
   EXERCISE_PROFILE_REQUIRED: "Выберите, как записывается подход.",
   EXERCISE_STALE: "Упражнение изменилось. Откройте его заново и повторите правку.",
   EXERCISE_PROFILE_IN_USE: "У упражнения уже есть тренировочная история. Чтобы использовать другой способ записи подхода, создайте новое упражнение.",
+  EXERCISE_SIDES_IN_USE: "У упражнения уже есть тренировочная история. Чтобы изменить раздельный учёт левой и правой стороны, создайте новое упражнение.",
   EXERCISE_HISTORY_UNAVAILABLE: "Не удалось проверить тренировочную историю. Способ записи не изменён — повторите после открытия каталога заново.",
 };
 
@@ -40,6 +41,9 @@ export function CustomExerciseEditorScreen({ exerciseId, initialName, repository
   const [bodyPart, setBodyPart] = useState<BodyPart | null>(null);
   const [equipment, setEquipment] = useState<string>("none");
   const [profile, setProfile] = useState<TrackingProfileId | null>(null);
+  const [unilateral, setUnilateral] = useState(false);
+  const [originalUnilateral, setOriginalUnilateral] = useState(false);
+  const [conversion, setConversion] = useState<Readonly<{ sets: number; dropSets: number }> | null>(null);
   const [revision, setRevision] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,17 +64,19 @@ export function CustomExerciseEditorScreen({ exerciseId, initialName, repository
       setBodyPart(entry.definition.bodyPart);
       setEquipment(entry.definition.equipment ?? "none");
       setProfile(entry.definition.trackingProfile);
+      setUnilateral(entry.definition.unilateral);
+      setOriginalUnilateral(entry.definition.unilateral);
       setRevision(current);
     }).catch(() => { if (active) setError("Не удалось загрузить упражнение."); });
     return () => { active = false; };
   }, [exerciseId, repository]);
 
-  const save = async () => {
+  const persist = async () => {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setError(null);
-    const input = { name, bodyPart, equipment: equipment === "none" ? null : equipment, trackingProfile: profile };
+    const input = { name, bodyPart, equipment: equipment === "none" ? null : equipment, trackingProfile: profile, unilateral };
     try {
       const saved = exerciseId === undefined || revision === null
         ? await repository.createCustom(input) : await repository.updateCustom(exerciseId, revision, input);
@@ -81,6 +87,26 @@ export function CustomExerciseEditorScreen({ exerciseId, initialName, repository
       saving.current = false;
       setBusy(false);
     }
+  };
+
+  const save = async () => {
+    if (saving.current) return;
+    if (exerciseId !== undefined && !originalUnilateral && unilateral && revision !== null) {
+      saving.current = true;
+      setBusy(true);
+      setError(null);
+      try {
+        const preview = await repository.previewSidesConversion(exerciseId);
+        if (preview.sets > 0) { setConversion(preview); return; }
+      } catch (failure) {
+        setError(errors[failure instanceof Error ? failure.message : ""] ?? "Не удалось проверить историю упражнения.");
+        return;
+      } finally {
+        saving.current = false;
+        setBusy(false);
+      }
+    }
+    await persist();
   };
 
   const section = (title: string, hint: string | null) => (
@@ -104,6 +130,14 @@ export function CustomExerciseEditorScreen({ exerciseId, initialName, repository
         {TRACKING_PROFILE_IDS.map((item) => <ProfileTile key={item} radio label={trackingProfileLabels[item]}
           example={profileExamples[item]} selected={profile === item} onPress={() => setProfile(item)} />)}
       </TileGrid>
+      <View style={styles.sides}>
+        <View style={styles.sidesCopy}>
+          <Text style={[styles.sidesLabel, { color: colors.textPrimary }]}>Для левой и правой стороны</Text>
+          <Text style={[styles.hint, { color: colors.textSecondary }]}>Значения, RPE и выполнение записываются отдельно для каждой стороны.</Text>
+        </View>
+        <AppSwitch accessibilityLabel="Для левой и правой стороны" value={unilateral}
+          disabled={busy || (exerciseId !== undefined && revision === null)} onValueChange={setUnilateral} />
+      </View>
       {section("Оборудование", equipment === "none" ? null : equipmentLabel(equipment))}
       <SearchField query={equipmentQuery} onChangeQuery={setEquipmentQuery} placeholder="Поиск оборудования" accessibilityLabel="Поиск оборудования" />
       {equipmentOptions.length === 0 ? <Text style={{ color: colors.textSecondary }}>Оборудование не найдено. Измените запрос.</Text> : null}
@@ -119,6 +153,10 @@ export function CustomExerciseEditorScreen({ exerciseId, initialName, repository
     <StickyEditorFooter actionLabel={exerciseId === undefined ? "Создать упражнение" : "Сохранить"} busy={busy}
       disabled={name.trim().length === 0 || (exerciseId !== undefined && revision === null)}
       onAction={() => { void save(); }} onCancel={onCancel} message={error} messageKind="error" />
+    <ConfirmDialog visible={conversion !== null} title="Разделить историю на две стороны?"
+      description={`В ${conversion?.sets ?? 0} записанных подходах значения, RPE и отметки выполнения будут скопированы отдельно для левой и правой стороны.${conversion?.dropSets ? ` Дроп-сеты: ${conversion.dropSets}; их мини-сеты тоже будут скопированы.` : ""} Объём и число повторов в статистике за прошлые тренировки удвоятся.`}
+      confirmLabel="Разделить и сохранить" confirmBusy={busy}
+      onCancel={() => setConversion(null)} onConfirm={() => { setConversion(null); void persist(); }} />
     </TrainingEditorLayout>
   );
 }
@@ -128,4 +166,7 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10 },
   group: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, textTransform: "uppercase", letterSpacing: 0.4 },
   hint: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+  sides: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8 },
+  sidesCopy: { flex: 1, gap: 4 },
+  sidesLabel: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
 });

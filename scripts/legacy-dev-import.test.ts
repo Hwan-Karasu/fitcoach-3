@@ -58,7 +58,7 @@ async function legacyDatabase(file = ":memory:"): Promise<DatabaseSync> {
   const diary = new DevNutritionDiaryRepository(shared, WS);
   await foods.initialize(); await recipes.initialize(); await diary.initialize();
   const food = await foods.create({ name: "Synthetic Oats", brand: null, unit: "G", amountX10: 1000,
-    kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 }, NOW);
+    kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 }, NOW);
   const recipe = await recipes.create({ name: "Synthetic Porridge", servingsX10: 10, cookedMassX10: null,
     ingredients: [{ foodId: food.id, quantityX10: 500 }] }, NOW);
   const snapshot = snapshotOfRecipe(recipe, "PORTION", 10);
@@ -99,7 +99,7 @@ test("D01 перенос из прежнего dev-файла: все строк
   assert.equal(result.status, "IMPORTED");
   const before = counts(legacy, "dev_");
   const after = counts(db, "");
-  assert.equal(result.tables, 70);
+  assert.equal(result.tables, 71); // Includes the existing training side-drops table.
   for (const [table, rows] of Object.entries(before)) assert.equal(after[table], rows, `таблица ${table}`);
   const contents = (database: DatabaseSync, table: string) => database.prepare(`SELECT * FROM ${table}`).all()
     .map((row) => JSON.stringify(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))).sort();

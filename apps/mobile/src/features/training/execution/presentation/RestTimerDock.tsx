@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -8,6 +8,7 @@ import { usePrototypeTheme } from "../../../../shared/ui/theme/PrototypeThemePro
 import { withAlpha } from "../../../../shared/ui/theme/colorAlpha.ts";
 import { fonts } from "../../../../shared/ui/theme/typography.ts";
 import { restTimerDiagnostics } from "../../../../shared/diagnostics/RestTimerDiagnostics.ts";
+import { FIELD_DIAGNOSTICS, keyboardDiagnostics } from "../../../../shared/diagnostics/KeyboardDiagnostics.ts";
 import { ADJUST_STEP_SEC, isFinished, isPaused, type RestTimer } from "../domain/RestTimerRules.ts";
 import type { RestTimersPort } from "../domain/RestTimerPorts.ts";
 import { RestPanelClock } from "./RestPanelClock.tsx";
@@ -101,6 +102,9 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
   const [preference, setPreference] = useState<RestPanelPreference>("expanded");
   const mode = restPanelMode(preference, list.length);
   useEffect(() => { restTimerDiagnostics.event(mode); }, [mode]);
+  useEffect(() => {
+    if (FIELD_DIAGNOSTICS) keyboardDiagnostics.record("timer-state", { mode, count: list.length });
+  }, [mode, list.length]);
   const colors = usePrototypeTheme().palette.tokens;
   const dimensions = useWindowDimensions();
   const [width, setWidth] = useState(Math.max(0, dimensions.width - 16));
@@ -124,23 +128,31 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
   // Панель ведёт один общий прогресс 0…1 (0 — свёрнута, 1 — развёрнута): высота и прозрачность слоёв считаются на UI-потоке,
   // палец ведёт панель сразу (onUpdate), а не после отпускания; ход времени и обновления JS на анимацию не влияют.
   const progress = useSharedValue(1);
-  const present = useSharedValue(mode === "hidden" ? 0 : 1);
   const expandedH = useSharedValue(0);
   const collapsedH = useSharedValue(0);
-  const startProgress = useSharedValue<0 | 1>(1);
+  const startProgress = useSharedValue<0 | 1 | null>(null);
   const prefRef = useRef(preference); prefRef.current = preference;
   const driven = useRef(false);
   // Выбранное состояние (1 — развёрнута, 0 — свёрнута) для откатов жеста на UI-потоке.
   const prefProgress = useSharedValue<0 | 1>(1);
-  // Пока слои не измерены (первый кадр), высота нулевая: иначе область «прыгает» без анимации.
+  // До замеров выбранный слой задаёт естественную высоту, в том числе при первом показе после клавиатуры.
   const areaStyle = useAnimatedStyle(() => ({
     height: expandedH.value > 0 && collapsedH.value > 0
-      ? present.value * (HANDLE_H + collapsedH.value + (expandedH.value - collapsedH.value) * progress.value) : 0,
+      ? HANDLE_H + collapsedH.value + (expandedH.value - collapsedH.value) * progress.value
+      : undefined,
   }));
-  const expandedLayer = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const collapsedLayer = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
-  const gone = mode === "hidden";
-  useEffect(() => { present.value = withTiming(gone ? 0 : 1, { duration: PANEL_ANIM_MS }); }, [gone, present]);
+  const expandedLayer = useAnimatedStyle<ViewStyle>(() => {
+    const measured = expandedH.value > 0 && collapsedH.value > 0;
+    const inFlow = !measured && mode === "expanded";
+    return { position: inFlow ? "relative" : "absolute", top: inFlow ? 0 : HANDLE_H,
+      opacity: measured ? progress.value : Number(inFlow) };
+  });
+  const collapsedLayer = useAnimatedStyle<ViewStyle>(() => {
+    const measured = expandedH.value > 0 && collapsedH.value > 0;
+    const inFlow = !measured && mode === "collapsed";
+    return { position: inFlow ? "relative" : "absolute", top: inFlow ? 0 : HANDLE_H,
+      opacity: measured ? 1 - progress.value : Number(inFlow) };
+  });
   useEffect(() => {
     prefProgress.value = preference === "expanded" ? 1 : 0;
     // После жеста панель уже доводится пружиной с начальной скоростью пальца: повторная анимация её бы сбила.
@@ -157,18 +169,20 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
   const gesture = useMemo(() => Gesture.Pan().activeOffsetY([-8, 8]).failOffsetX([-14, 14])
     .onBegin(() => {
       "worklet";
+      if (expandedH.value <= 0 || collapsedH.value <= 0) return;
       cancelAnimation(progress);
       startProgress.value = progress.value >= 0.5 ? 1 : 0;
     })
     .onUpdate((event) => {
       "worklet";
+      if (startProgress.value === null) return;
       const range = Math.max(1, expandedH.value - collapsedH.value);
       progress.value = Math.min(1, Math.max(0, startProgress.value - event.translationY / range));
     })
     .onEnd((event, success) => {
       "worklet";
       // Отменённый системой жест состояние не меняет: панель вернёт onFinalize к выбранному.
-      if (!success) return;
+      if (!success || startProgress.value === null) return;
       const range = Math.max(1, expandedH.value - collapsedH.value);
       const reached = Math.min(1, Math.max(0, startProgress.value - event.translationY / range));
       const target = restPanelSettleTarget(startProgress.value, reached, event.velocityY, range);
@@ -178,10 +192,17 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
     .onFinalize((_event, success) => {
       "worklet";
       // Жест не дошёл до конца (касание без движения, отмена системой): панель возвращается к ВЫБРАННОМУ состоянию, а не к началу жеста.
-      if (!success) progress.value = withTiming(prefProgress.value, { duration: PANEL_ANIM_MS });
+      if (!success && startProgress.value !== null) progress.value = withTiming(prefProgress.value, { duration: PANEL_ANIM_MS });
+      startProgress.value = null;
     }), [progress, startProgress, prefProgress, expandedH, collapsedH, settled]);
-  const measureExpanded = useCallback((event: LayoutChangeEvent) => { expandedH.value = event.nativeEvent.layout.height; }, [expandedH]);
-  const measureCollapsed = useCallback((event: LayoutChangeEvent) => { collapsedH.value = event.nativeEvent.layout.height; }, [collapsedH]);
+  const measureExpanded = useCallback((event: LayoutChangeEvent) => {
+    const { height } = event.nativeEvent.layout;
+    if (height > 0) expandedH.value = height;
+  }, [expandedH]);
+  const measureCollapsed = useCallback((event: LayoutChangeEvent) => {
+    const { height } = event.nativeEvent.layout;
+    if (height > 0) collapsedH.value = height;
+  }, [collapsedH]);
   const scroll = useRef<ScrollView>(null);
   const offset = useRef(0);
   const previousIds = useRef<readonly string[]>([]);
@@ -208,10 +229,17 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
   const grip = <View style={[styles.grip, { backgroundColor: colors.textMuted }]} />;
   // Имя владельца в свёрнутой строке ведёт сразу к упражнению, не разворачивая панель; ручка и время разворачивают.
   const openFirst = () => { if (first) open(first); };
-  const area = <Animated.View testID="rest-panel-area" style={[styles.area, areaStyle]}>
-    {mode === "hidden" ? null : <>
+  if (mode === "hidden") return renderContainer(null, false);
+  const area = <Animated.View testID="rest-panel-area" style={[styles.area, areaStyle]}
+    onLayout={FIELD_DIAGNOSTICS ? event => {
+      const { y, height } = event.nativeEvent.layout;
+      keyboardDiagnostics.record("timer-layout", { y, height });
+    } : undefined}>
       {/* Read during dispatch: RN releases the event before a queued state updater may run. */}
-      <View testID="rest-panel-width" onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <View testID="rest-panel-width" onLayout={(event) => {
+        const { width } = event.nativeEvent.layout;
+        if (width > 0) setWidth(width);
+      }}>
         <GestureDetector gesture={gesture}>
           <View collapsable={false}>
             <Pressable accessibilityRole="button" accessibilityLabel={mode === "collapsed" ? "Развернуть таймеры отдыха" : "Свернуть таймеры отдыха"}
@@ -272,13 +300,13 @@ export function RestTimerDock({ timers, onOpen, loadAvatars, renderContainer }: 
           </Pressable> : null}
         </View> : null}
       </Animated.View>
-    </>}
   </Animated.View>;
-  return renderContainer(area, mode !== "hidden");
+  return renderContainer(area, true);
 }
 
 const styles = StyleSheet.create({
-  area: { overflow: "hidden" }, layer: { position: "absolute", top: HANDLE_H, left: 0, right: 0 },
+  area: { overflow: "hidden" },
+  layer: { left: 0, right: 0, flexShrink: 0 },
   handle: { height: HANDLE_H, alignItems: "center", justifyContent: "center" }, grip: { width: 40, height: 4, borderRadius: 2 },
   cards: { gap: TIMER_GAP, alignItems: "stretch", paddingBottom: 2 },
   // Один таймер: без своей подложки, прямо на панели.

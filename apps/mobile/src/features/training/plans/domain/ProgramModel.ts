@@ -1,7 +1,9 @@
+import type { ProgramHistoryMode } from "../../../../shared/training-transfer/TrainingHistory.ts";
 /** §48.2: два самостоятельных конструктора — простой (один клиент) и расширенный (мезоциклы, участники). */
 export type ProgramKind = "SIMPLE" | "PERIODIZED";
 
 export interface TrainingProgram {
+  readonly historyMode?: ProgramHistoryMode;
   readonly id: string;
   readonly kind: ProgramKind;
   readonly title: string;

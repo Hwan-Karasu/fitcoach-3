@@ -1,5 +1,5 @@
 import type { PlannedSet, PlannedWorkout, WeekType } from "../../plans/public.ts";
-import type { SetFact, SetValues } from "../domain/ExecutionModel.ts";
+import type { PreviousSet, SetFact, SetValues, WorkoutExecution } from "../domain/ExecutionModel.ts";
 import type { SetField } from "../domain/ExecutionRules.ts";
 import type { ProgramExecution } from "../domain/TrainingExecutionPort.ts";
 
@@ -87,8 +87,8 @@ const tonnage = (values: SetValues) => values.loadGrams !== null && values.reps 
 function factText(fact: SetFact, fields: readonly SetField[], format: MatrixFormat): string | null {
   if (fact.sides !== null) {
     const { left, right } = fact.sides;
-    if (!hasValue(left.values) && !hasValue(right.values)) return null;
-    return `Л ${format.values(left.values, [], fields)} · П ${format.values(right.values, [], fields)}`;
+    if (![left.values, right.values, ...(left.drops ?? []), ...(right.drops ?? [])].some(hasValue)) return null;
+    return `Л ${format.values(left.values, left.drops ?? [], fields)} · П ${format.values(right.values, right.drops ?? [], fields)}`;
   }
   return hasValue(fact.values) || fact.drops.some(hasValue) ? format.values(fact.values, fact.drops, fields) : null;
 }
@@ -97,14 +97,15 @@ function factText(fact: SetFact, fields: readonly SetField[], format: MatrixForm
 export function factVolume(fact: SetFact): number {
   if (!fact.confirmed) return 0;
   if (fact.sides !== null) {
-    return (fact.sides.left.confirmed ? tonnage(fact.sides.left.values) : 0)
-      + (fact.sides.right.confirmed ? tonnage(fact.sides.right.values) : 0);
+    return [fact.sides.left, fact.sides.right].filter((side) => side.confirmed)
+      .flatMap((side) => [side.values, ...(side.drops ?? [])]).reduce((sum, values) => sum + tonnage(values), 0);
   }
   return [fact.values, ...fact.drops].reduce((sum, values) => sum + tonnage(values), 0);
 }
 
 export function buildProgramMatrix(weeks: readonly MatrixWeek[], executions: readonly ProgramExecution[],
-  fieldsOf: (exerciseId: string) => readonly SetField[], format: MatrixFormat): ProgramMatrix {
+  fieldsOf: (exerciseId: string) => readonly SetField[], format: MatrixFormat,
+  resolvePrevious?: (week: MatrixWeek, workout: PlannedWorkout, execution: WorkoutExecution) => ReadonlyMap<string, PreviousSet>): ProgramMatrix {
   const bySlot = new Map(executions.map((item) => [`${item.weekIndex}:${item.plannedWorkoutId}`, item.execution]));
   const sections = new Map<string, { title: string; totals: Map<number, number>;
     rows: Map<string, { exerciseId: string; cells: Map<number, MatrixCell> }> }>();
@@ -115,6 +116,7 @@ export function buildProgramMatrix(weeks: readonly MatrixWeek[], executions: rea
       const section = sections.get(sectionKey) ?? { title: workout.title, totals: new Map<number, number>(), rows: new Map() };
       sections.set(sectionKey, section);
       const execution = bySlot.get(`${week.index}:${workout.id}`);
+      const previous = resolvePrevious?.(week, workout, execution ?? { session: null, facts: new Map(), notes: new Map() });
       for (const exercise of workout.exercises) {
         const rowKey = `${sectionKey}/${exercise.lineageId ?? exercise.id}/${exercise.exerciseId}`;
         const row = section.rows.get(rowKey) ?? { exerciseId: exercise.exerciseId, cells: new Map<number, MatrixCell>() };
@@ -127,14 +129,24 @@ export function buildProgramMatrix(weeks: readonly MatrixWeek[], executions: rea
         const hasLoad = fields.includes("loadGrams");
         const before: MatrixCell | undefined = [...row.cells.values()].at(-1);
         const previousOf = (label: string) => before?.sets.find((item) => item.label === label)?.fact ?? null;
+        const previousText = (id: string, label?: string) => {
+          if (previous === undefined) return label === undefined ? null : previousOf(label);
+          const value = previous.get(id);
+          if (value === undefined) return null;
+          if (value.sides === null) return format.values(value.values, value.drops, fields);
+          return [
+            value.sides.left === null ? null : `Л ${format.values(value.sides.left, value.sideDrops?.left ?? [], fields)}`,
+            value.sides.right === null ? null : `П ${format.values(value.sides.right, value.sideDrops?.right ?? [], fields)}`,
+          ].filter(Boolean).join(" · ") || null;
+        };
         const sets: MatrixSet[] = [
-          ...warmups.map((fact): MatrixSet => ({ label: "Р", plan: "—", fact: factText(fact, fields, format), previous: null, hasReps, hasLoad,
+          ...warmups.map((fact): MatrixSet => ({ label: "Р", plan: "—", fact: factText(fact, fields, format), previous: previousText(fact.plannedSetId), hasReps, hasLoad,
             reps: null, loadGrams: null, done: fact.confirmed, target: null })),
           ...exercise.sets.map((set, index): MatrixSet => {
             const fact = execution?.facts.get(set.id);
             const label = String(index + 1);
             return { label, plan: format.plan(set, fields), fact: fact === undefined ? null : factText(fact, fields, format),
-              previous: previousOf(label), reps: fact?.sides == null ? fact?.values.reps ?? null : null,
+              previous: previousText(set.id, label), reps: fact?.sides == null ? fact?.values.reps ?? null : null,
               loadGrams: fact?.sides == null ? fact?.values.loadGrams ?? null : null, hasReps, hasLoad, done: fact?.confirmed === true,
               target: fact?.sides != null ? null : { plannedExerciseId: exercise.id, exerciseId: exercise.exerciseId, plannedSetId: set.id,
                 position: index, fact: fact ?? null } };

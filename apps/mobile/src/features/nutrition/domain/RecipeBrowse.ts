@@ -1,5 +1,5 @@
 import type { Recipe } from "./RecipeModel.ts";
-import { KCAL_PER_G, kcalFromMacrosX10 } from "./EnergyRules.ts";
+import { KCAL_PER_G, kcalFromMacrosX100 } from "./EnergyRules.ts";
 import { recipeBases } from "./RecipeRules.ts";
 
 export type RecipeSort = "DEFAULT" | "NEWEST" | "OLDEST" | "KCAL_ASC" | "KCAL_DESC";
@@ -63,7 +63,7 @@ export function browseRecipes(recipes: readonly Recipe[], filters: RecipeFilters
       if (filters.time === "30_60" && (time < 30 || time > 60)) return false;
       if (filters.time === "OVER_60" && time <= 60) return false;
     }
-    const kcal = n.kcalX10 === null ? null : n.kcalX10 / 10;
+    const kcal = n.kcalX100 === null ? null : n.kcalX100 / 100;
     if (rangeActive(filters.caloriesRange) && (kcal === null || !inRange(kcal, filters.caloriesRange))) return false;
     if (filters.calories !== "ANY") {
       if (kcal === null) return false;
@@ -72,12 +72,12 @@ export function browseRecipes(recipes: readonly Recipe[], filters: RecipeFilters
       if (filters.calories === "250_500" && (kcal < 250 || kcal > 500)) return false;
       if (filters.calories === "OVER_500" && kcal <= 500) return false;
     }
-    const values = { protein: n.proteinX10, fat: n.fatX10, carbs: n.carbsX10 };
+    const values = { protein: n.proteinX100, fat: n.fatX100, carbs: n.carbsX100 };
     for (const key of ["protein", "fat", "carbs"] as const) {
       const range = filters.macros[key];
       if (range.min === 0 && range.max === 100) continue;
       if (Object.values(values).some((value) => value === null)) return false;
-      const total = kcalFromMacrosX10({ proteinX10: values.protein, fatX10: values.fat, carbsX10: values.carbs })!;
+      const total = kcalFromMacrosX100({ proteinX100: values.protein, fatX100: values.fat, carbsX100: values.carbs })!;
       if (total === 0) return false;
       const percent = values[key]! * KCAL_PER_G[key] * 100 / total;
       if (percent < range.min || percent > range.max) return false;
@@ -88,9 +88,9 @@ export function browseRecipes(recipes: readonly Recipe[], filters: RecipeFilters
   return rows.sort((a, b) => {
     if (sort === "NEWEST" || sort === "OLDEST") return (sort === "NEWEST" ? -1 : 1) * (a.recipe.createdAt ?? "").localeCompare(b.recipe.createdAt ?? "") || byName(a.recipe, b.recipe);
     if (sort === "KCAL_ASC" || sort === "KCAL_DESC") {
-      if (a.nutrients.kcalX10 === null) return b.nutrients.kcalX10 === null ? byName(a.recipe, b.recipe) : 1;
-      if (b.nutrients.kcalX10 === null) return -1;
-      return (sort === "KCAL_ASC" ? 1 : -1) * (a.nutrients.kcalX10 - b.nutrients.kcalX10) || byName(a.recipe, b.recipe);
+      if (a.nutrients.kcalX100 === null) return b.nutrients.kcalX100 === null ? byName(a.recipe, b.recipe) : 1;
+      if (b.nutrients.kcalX100 === null) return -1;
+      return (sort === "KCAL_ASC" ? 1 : -1) * (a.nutrients.kcalX100 - b.nutrients.kcalX100) || byName(a.recipe, b.recipe);
     }
     return byName(a.recipe, b.recipe);
   }).map((row) => row.recipe);

@@ -15,9 +15,9 @@ const WS = "synthetic-workspace-a";
 const NOW = new Date("2026-10-20T10:00:00.000Z");
 
 /** На 100 г: ккал 360, Б 12,5, Ж 6,2, У 60. */
-const OATS: FoodInput = { name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 };
+const OATS: FoodInput = { name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 };
 /** На 100 мл: ккал 52, Б 3, Ж 2,5, У 4,7. */
-const MILK: FoodInput = { name: "Молоко", brand: null, unit: "ML", amountX10: 1000, kcalX10: 520, proteinX10: 30, fatX10: 25, carbsX10: 47 };
+const MILK: FoodInput = { name: "Молоко", brand: null, unit: "ML", amountX10: 1000, kcalX100: 5200, proteinX100: 300, fatX100: 250, carbsX100: 470 };
 
 async function stores() {
   const db = new DatabaseSync(":memory:");
@@ -63,10 +63,10 @@ test("N01 §49.4.2: итог рецепта — сумма ингредиент�
   try {
     const recipe = await recipes.create(porridge(oats.id, milk.id), NOW);
     // Овсянка 50 г: 180 ккал, Б 6,3 (6,25 округлено), Ж 3,1, У 30; молоко 200 мл: 104 ккал, Б 6, Ж 5, У 9,4.
-    assert.deepEqual(recipeTotals(recipe), { kcalX10: 2840, proteinX10: 123, fatX10: 81, carbsX10: 394 });
+    assert.deepEqual(recipeTotals(recipe), { kcalX100: 28400, proteinX100: 1225, fatX100: 810, carbsX100: 3940 });
     const [portion, hundred] = recipeBases(recipe);
-    assert.deepEqual(portion, { basis: { unit: "PORTION", amountX10: 10 }, nutrients: { kcalX10: 1420, proteinX10: 62, fatX10: 41, carbsX10: 197 } });
-    assert.deepEqual(hundred, { basis: { unit: "G", amountX10: 1000 }, nutrients: { kcalX10: 710, proteinX10: 31, fatX10: 20, carbsX10: 99 } });
+    assert.deepEqual(portion, { basis: { unit: "PORTION", amountX10: 10 }, nutrients: { kcalX100: 14200, proteinX100: 613, fatX100: 405, carbsX100: 1970 } });
+    assert.deepEqual(hundred, { basis: { unit: "G", amountX10: 1000 }, nutrients: { kcalX100: 7100, proteinX100: 306, fatX100: 203, carbsX100: 985 } });
   } finally { await close(); }
 });
 
@@ -82,17 +82,17 @@ test("N01 §49.4.3: без массы готового блюда граммов
 test("ADR-029: рецепт считается как сумма дня — неизвестное = 0, неизвестно только если неизвестно у всех; калории без числа из известных Б/Ж/У", async () => {
   const { foods, recipes, oats, close } = await stores();
   try {
-    const sugar = await foods.create({ name: "Сахар", brand: null, unit: "G", amountX10: 1000, kcalX10: 3870, proteinX10: null, fatX10: null, carbsX10: 998 }, NOW);
+    const sugar = await foods.create({ name: "Сахар", brand: null, unit: "G", amountX10: 1000, kcalX100: 38700, proteinX100: null, fatX100: null, carbsX100: 9980 }, NOW);
     const recipe = await recipes.create({ name: "Сладкая каша", servingsX10: 10, cookedMassX10: null,
       ingredients: [{ foodId: oats.id, quantityX10: 1000 }, { foodId: sugar.id, quantityX10: 100 }] }, NOW);
     const totals = recipeTotals(recipe);
-    assert.equal(totals.proteinX10, 125, "белок только у овсянки: 12,5 г, сахар не обнуляет итог");
-    assert.equal(totals.fatX10, 62, "жир только у овсянки");
-    assert.equal(totals.kcalX10, 3600 + 387, "калории известны у обоих — сумма есть");
+    assert.equal(totals.proteinX100, 1250, "белок только у овсянки: 12,5 г, сахар не обнуляет итог");
+    assert.equal(totals.fatX100, 620, "жир только у овсянки");
+    assert.equal(totals.kcalX100, 36000 + 3870, "калории известны у обоих — сумма есть");
     // Продукт без калорий: они досчитываются из известных Б/Ж/У (углеводы 9,98 г → 39,92 ккал).
-    const noKcal = await foods.create({ name: "Сироп", brand: null, unit: "G", amountX10: 1000, kcalX10: null, proteinX10: null, fatX10: null, carbsX10: 500 }, NOW);
+    const noKcal = await foods.create({ name: "Сироп", brand: null, unit: "G", amountX10: 1000, kcalX100: null, proteinX100: null, fatX100: null, carbsX100: 5000 }, NOW);
     const syrup = await recipes.create({ name: "Сироп отдельно", servingsX10: 10, cookedMassX10: null, ingredients: [{ foodId: noKcal.id, quantityX10: 1000 }] }, NOW);
-    assert.deepEqual(recipeTotals(syrup), { kcalX10: 2000, proteinX10: null, fatX10: null, carbsX10: 500 }, "100 г с 50 г углеводов = 200 ккал; белок и жир неизвестны");
+    assert.deepEqual(recipeTotals(syrup), { kcalX100: 20000, proteinX100: null, fatX100: null, carbsX100: 5000 }, "100 г с 50 г углеводов = 200 ккал; белок и жир неизвестны");
   } finally { await close(); }
 });
 
@@ -101,20 +101,20 @@ test("N01 §49.5: снимок порции не меняется от прав�
   try {
     const recipe = await recipes.create(porridge(oats.id, milk.id), NOW);
     const snapshot = snapshotOfRecipe(recipe, "PORTION", 15);
-    assert.deepEqual(snapshot.eaten, { kcalX10: 2130, proteinX10: 93, fatX10: 62, carbsX10: 296 }, "1,5 порции: 1420×1,5 ккал и т.д.");
+    assert.deepEqual(snapshot.eaten, { kcalX100: 21300, proteinX100: 920, fatX100: 608, carbsX100: 2955 }, "1,5 порции: 1420×1,5 ккал и т.д.");
     assert.deepEqual(snapshot.source, { kind: "RECIPE", id: recipe.id });
     assert.deepEqual(snapshot.ingredients.map((item) => item.name), ["Овсянка", "Молоко"], "состав — справка");
 
     const food = snapshotOfFood(oats, 500);
-    assert.deepEqual(food.eaten, { kcalX10: 1800, proteinX10: 63, fatX10: 31, carbsX10: 300 });
+    assert.deepEqual(food.eaten, { kcalX100: 18000, proteinX100: 625, fatX100: 310, carbsX100: 3000 });
     const before = JSON.stringify([snapshot, food]);
 
-    await foods.update(oats.id, 1, { ...OATS, kcalX10: 100 }, NOW);
+    await foods.update(oats.id, 1, { ...OATS, kcalX100: 1000 }, NOW);
     await recipes.update(recipe.id, 1, { ...porridge(oats.id, milk.id), name: "Каша новая", servingsX10: 10 }, NOW);
     await foods.archive(milk.id, 1, NOW);
     assert.equal(JSON.stringify([snapshot, food]), before, "ранее сохранённый снимок неизменяем");
     const reloaded = await recipes.get(recipe.id);
-    assert.notEqual(recipeTotals(reloaded!).kcalX10, 2840, "новое использование считается по новым значениям");
+    assert.notEqual(recipeTotals(reloaded!).kcalX100, 2840, "новое использование считается по новым значениям");
   } finally { await close(); }
 });
 
@@ -240,7 +240,7 @@ test("NUT-002: единицу продукта из рецепта сменит�
     assert.equal((await foods.get(oats.id))?.unit, "G");
     assert.deepEqual(recipeBases((await recipes.get(recipe.id))!)[0]!.nutrients, before);
     // Количество основы и значения менять можно: пропорция сохраняется.
-    const renamed = await foods.update(oats.id, oats.revision, { ...OATS, name: "Овсянка 2", amountX10: 2000, kcalX10: 7200 }, NOW);
+    const renamed = await foods.update(oats.id, oats.revision, { ...OATS, name: "Овсянка 2", amountX10: 2000, kcalX100: 72000 }, NOW);
     assert.equal(renamed.amountX10, 2000);
     // Продукт вне рецептов меняет единицу свободно.
     assert.equal((await foods.update(milk.id, milk.revision, { ...MILK, unit: "G" }, NOW)).unit, "G");

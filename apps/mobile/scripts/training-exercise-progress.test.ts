@@ -97,6 +97,16 @@ test("нет веса — нет точки, а не ноль (§48.86.32)", () 
   assert.equal(sessionValue(sessions[0]!, "maxReps"), 10);
 });
 
+test("невалидные значения между тренировками пропускаются, сохраняя порядок и настоящий ноль", () => {
+  const sessions = exerciseSessions([
+    entry("last", "2026-10-28", "A", [fact(BENCH, values(70, 10))]),
+    entry("infinite", "2026-10-18", "A", [fact(BENCH, values(Infinity, 10))]),
+    entry("nan", "2026-10-08", "A", [fact(BENCH, values(NaN, 10))]),
+    entry("first", "2026-10-01", "A", [fact(BENCH, values(0, 10))]),
+  ], BENCH);
+  assert.deepEqual(progressSeries(sessions, "maxLoad").map(({ key, value }) => [key, value]), [["first", 0], ["last", 70]]);
+});
+
 test("графики зависят от профиля учёта (§37.6)", () => {
   assert.deepEqual(progressMetrics(["load", "reps"]), ["e1rm", "maxLoad", "volume", "maxReps"]);
   assert.deepEqual(progressMetrics(["reps"]), ["maxReps", "totalReps"]);

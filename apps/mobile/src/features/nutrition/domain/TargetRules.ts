@@ -1,6 +1,6 @@
 import type { DaySummary } from "./DiaryModel.ts";
 import { assertDate } from "./DiaryRules.ts";
-import { kcalFromMacrosX10 } from "./EnergyRules.ts";
+import { kcalFromMacrosX100 } from "./EnergyRules.ts";
 import type { Nutrients } from "./FoodModel.ts";
 import { TARGET_METRICS, type Corridors, type RangeVerdict, type ResolvedTarget, type TargetException, type TargetMetric, type TargetRange,
   type TargetVersion, type TargetVersionInput } from "./TargetModel.ts";
@@ -14,7 +14,7 @@ export type TargetRuleError =
 function fail(code: TargetRuleError): never { throw new Error(code); }
 
 /** Верхняя граница ввода: опечатка «99999 ккал» отклоняется (физиологические нормы не утверждаются, §49.8.1.1). */
-const RANGE_MAX_X10 = 1_000_000;
+const RANGE_MAX_X100 = 10_000_000;
 
 export function hasAnyRange(corridors: Corridors): boolean {
   return TARGET_METRICS.some((metric) => corridors[metric] !== null);
@@ -26,9 +26,9 @@ export function validateCorridors(corridors: Corridors): Corridors {
     const range = corridors[metric];
     if (range === null) { out[metric] = null; continue; }
     // Порядок границ не исправляется молча: min > max — ошибка ввода (§49.8.2).
-    if (!Number.isInteger(range.minX10) || !Number.isInteger(range.maxX10) || range.minX10 < 0 || range.maxX10 < range.minX10
-      || range.maxX10 > RANGE_MAX_X10) fail("TARGET_RANGE_INVALID");
-    out[metric] = { minX10: range.minX10, maxX10: range.maxX10 };
+    if (!Number.isInteger(range.minX100) || !Number.isInteger(range.maxX100) || range.minX100 < 0 || range.maxX100 < range.minX100
+      || range.maxX100 > RANGE_MAX_X100) fail("TARGET_RANGE_INVALID");
+    out[metric] = { minX100: range.minX100, maxX100: range.maxX100 };
   }
   return out;
 }
@@ -43,7 +43,7 @@ export function validateVersion(input: TargetVersionInput): TargetVersionInput {
   if (adjustment == null) return { effectiveFrom: input.effectiveFrom, days };
   if (adjustment.mode !== "EXACT" && adjustment.mode !== "RANGE") fail("TARGET_RANGE_INVALID");
   const { protein, fat, carbs } = validateCorridors({ kcal: null, ...adjustment.manual });
-  if (adjustment.mode === "EXACT" && [protein, fat, carbs].some((range) => range !== null && range.minX10 !== range.maxX10)) fail("TARGET_RANGE_INVALID");
+  if (adjustment.mode === "EXACT" && [protein, fat, carbs].some((range) => range !== null && range.minX100 !== range.maxX100)) fail("TARGET_RANGE_INVALID");
   return { effectiveFrom: input.effectiveFrom, days, homeAdjustment: { mode: adjustment.mode, manual: { protein, fat, carbs } } };
 }
 
@@ -81,12 +81,12 @@ export function affectedPeriod(versions: readonly TargetVersion[], effectiveFrom
   return { from: effectiveFrom, to: previous.toISOString().slice(0, 10) };
 }
 
-export const NUTRIENT_OF: Readonly<Record<TargetMetric, keyof Nutrients>> = { kcal: "kcalX10", protein: "proteinX10", fat: "fatX10", carbs: "carbsX10" };
+export const NUTRIENT_OF: Readonly<Record<TargetMetric, keyof Nutrients>> = { kcal: "kcalX100", protein: "proteinX100", fat: "fatX100", carbs: "carbsX100" };
 
 /** Сравнение одного показателя: нет коридора или неизвестный факт — `UNKNOWN`; границы входят в коридор (§49.8.2). */
 export function judge(range: TargetRange | null, valueX10: number | null): RangeVerdict {
   if (range === null || valueX10 === null) return "UNKNOWN";
-  return valueX10 < range.minX10 ? "BELOW" : valueX10 > range.maxX10 ? "ABOVE" : "IN";
+  return valueX10 < range.minX100 ? "BELOW" : valueX10 > range.maxX100 ? "ABOVE" : "IN";
 }
 
 /**
@@ -105,9 +105,9 @@ export function assessDay(summary: DaySummary, target: ResolvedTarget): Readonly
 export function energyConsistency(corridors: Corridors): "OK" | "INCOMPATIBLE" | "UNKNOWN" {
   const { kcal, protein, fat, carbs } = corridors;
   if (kcal === null || protein === null || fat === null || carbs === null) return "UNKNOWN";
-  const low = kcalFromMacrosX10({ proteinX10: protein.minX10, fatX10: fat.minX10, carbsX10: carbs.minX10 })!;
-  const high = kcalFromMacrosX10({ proteinX10: protein.maxX10, fatX10: fat.maxX10, carbsX10: carbs.maxX10 })!;
-  return kcal.maxX10 < low || kcal.minX10 > high ? "INCOMPATIBLE" : "OK";
+  const low = kcalFromMacrosX100({ proteinX100: protein.minX100, fatX100: fat.minX100, carbsX100: carbs.minX100 })!;
+  const high = kcalFromMacrosX100({ proteinX100: protein.maxX100, fatX100: fat.maxX100, carbsX100: carbs.maxX100 })!;
+  return kcal.maxX100 < low || kcal.minX100 > high ? "INCOMPATIBLE" : "OK";
 }
 
 /** Одна цель на все семь дней — версия из ряда «Ручная корректировка» (дни недели по отдельности настраиваются на экране целей). */

@@ -3,17 +3,17 @@ export type FoodBasisUnit = "G" | "ML" | "PIECE" | "PORTION";
 export const FOOD_BASIS_UNITS: readonly FoodBasisUnit[] = ["G", "ML", "PIECE", "PORTION"];
 
 /**
- * Пищевые значения на эталонное количество, десятые доли (калории — ккал×10, остальное — г×10).
+ * Пищевые значения на эталонное количество, сотые доли (калории — ккал×100, остальное — г×100).
  * `null` — «не введено»: это не явный ноль и в расчётах нулём не становится (§49.3.2, §49.5.4).
  */
 export interface Nutrients {
-  readonly kcalX10: number | null;
-  readonly proteinX10: number | null;
-  readonly fatX10: number | null;
-  readonly carbsX10: number | null;
+  readonly kcalX100: number | null;
+  readonly proteinX100: number | null;
+  readonly fatX100: number | null;
+  readonly carbsX100: number | null;
 }
 
-export const NUTRIENT_KEYS = ["kcalX10", "proteinX10", "fatX10", "carbsX10"] as const;
+export const NUTRIENT_KEYS = ["kcalX100", "proteinX100", "fatX100", "carbsX100"] as const;
 export type NutrientKey = typeof NUTRIENT_KEYS[number];
 
 export interface FoodBasis {
@@ -22,9 +22,12 @@ export interface FoodBasis {
   readonly amountX10: number;
 }
 
-/** Собственный продукт общего локального каталога (§49.3); дневные записи будут хранить снимок, а не ссылку на эти значения. */
+export type KcalMode = "AUTO" | "EXPLICIT";
+
 /** Необязательные сведения карточки: штрихкод — только локальный ключ поиска (§49.6), масса штуки — для перевода г↔шт; `null` — не задано. */
 export interface FoodExtras {
+  /** Explicit includes an intentionally unknown calorie value from a label. */
+  readonly kcalMode?: KcalMode;
   readonly barcode?: string | null;
   readonly gramsPerPieceX10?: number | null;
   /** Дополнительные нутриенты карточки (насыщенные жиры, сахар, клетчатка…): только справка продукта, в дневник, итоги и рецепты не входят. `undefined` при правке — не менять. */
@@ -33,12 +36,12 @@ export interface FoodExtras {
 
 export type ExtraNutrientUnit = "G" | "MG";
 
-/** Значение дополнительного нутриента на ту же основу, что и К/Б/Ж/У; десятые доли единицы. */
+/** Значение дополнительного нутриента на ту же основу, что и К/Б/Ж/У; сотые доли единицы. */
 export interface ExtraNutrient {
   readonly key: string;
   readonly label: string;
   readonly unit: ExtraNutrientUnit;
-  readonly valueX10: number;
+  readonly valueX100: number;
 }
 
 /** Стандартные строки редактора продукта; свои строки получают ключ `custom:<номер>`. */
@@ -53,6 +56,7 @@ export const STANDARD_EXTRA_NUTRIENTS: readonly Readonly<{ key: string; label: s
   { key: "potassium", label: "Калий", unit: "MG", group: "other" },
 ];
 
+/** Собственный продукт общего локального каталога (§49.3); дневные записи хранят снимок значений (§49.5.2). */
 export interface FoodProduct extends FoodBasis, Nutrients, FoodExtras {
   /** В избранном (флаг каталога, на историю дневника не влияет). */
   readonly favorite?: boolean;

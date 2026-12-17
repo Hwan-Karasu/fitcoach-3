@@ -2,8 +2,7 @@ import { useActiveWorkoutCards } from "./useActiveWorkoutCards.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { navigationPerformance } from "../../../../shared/diagnostics/NavigationPerformance.ts";
 import { workoutNavigationProbe } from "../../../../shared/diagnostics/WorkoutNavigationProbe.ts";
-import { Image, Keyboard, Pressable, Text, View } from "react-native";
-import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
+import { Image, Keyboard, Pressable, ScrollView, Text, View } from "react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import * as Haptics from "expo-haptics";
 import { usePreventRemove, useNavigation, useIsFocused } from "@react-navigation/native";
@@ -13,7 +12,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
 import Sortable from "react-native-sortables";
-import { CalendarDays, ChevronRight, Clock, EllipsisVertical, GripVertical, LayoutGrid, Plus, Share2, Timer, Trash2,
+import { CalendarDays, ChevronRight, Clock, EllipsisVertical, GripVertical, History, LayoutGrid, Plus, Share2, Timer, Trash2,
   Users } from "lucide-react-native";
 import { AppButton, ConfirmDialog, DurationWheelPicker, InlineNotice, LoadingState, pickDate, StatusTag, SupersetBorder, TimeWheelPicker, WeekCards, useWeekNavigation,
   type StatusKind, useFlushOnBackground } from "../../../../shared/ui/components/public.ts";
@@ -34,16 +33,19 @@ import { ActiveWorkoutsSheet, ExerciseMenuSheet, RpeSheet, SetTypeSheet, Superse
 import { workoutFactSummary } from "./workoutFactSummary.ts";
 import { WorkoutSharePoster } from "./WorkoutSharePoster.tsx";
 import { labeledPlan, labeledWithDrops } from "./shareFormat.ts";
-import { diaryDateChip, diaryFields, fieldHeaders, planText, rawOf, shortDate, weekCardLabels, weekCardMarkers, workoutStatusLabels } from "./setFormat.ts";
+import { diaryDateChip, diaryFields, planText, rawOf, shortDate, weekCardLabels, weekCardMarkers, workoutStatusLabels } from "./setFormat.ts";
 import { heldWeekStates, weekCardStates, weekCardTone, type HeldWeekStates, type WeekCardState } from "../domain/WeekCardStatus.ts";
 import { statusToneColor } from "../../../../shared/ui/theme/statusTone.ts";
 import type { PaletteTokens } from "../../../../shared/ui/theme/resolver.ts";
 import { diaryTimeNote } from "../domain/DiaryTimeNote.ts";
 import { useWorkoutDiary, type SetPatch } from "./useWorkoutDiary.ts";
+import { WorkoutHistorySheet } from "./WorkoutHistorySheet.tsx";
+import type { HistorySource } from "../../../../shared/training-transfer/TrainingHistory.ts";
 import { PendingInputWrites } from "../domain/PendingInputWrites.ts";
-import { NoteField, SetRow, type SetTarget } from "./WorkoutSetRow.tsx";
+import { NoteField, SetRow, WorkoutSetTable, type SetTarget } from "./WorkoutSetRow.tsx";
 import { styles } from "./workoutStyles.ts";
 import { restTimerDiagnostics } from "../../../../shared/diagnostics/RestTimerDiagnostics.ts";
+import { KEYBOARD_DIAGNOSTICS, keyboardDiagnostics } from "../../../../shared/diagnostics/KeyboardDiagnostics.ts";
 
 const statusKinds: Readonly<Record<WorkoutStatus, StatusKind>> = {
   NOT_STARTED: "neutral", IN_PROGRESS: "info", COMPLETED: "success", MISSED: "warning", CANCELLED: "warning",
@@ -113,7 +115,7 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
   onChangeWeek: (weekIndex: number, workoutId: string | null, mesocycleId: string | null) => void;
   onEditWeek: (mesocycleId: string | null) => void;
   /** «Обзор программы» и щипок — матрица недель (UI-OWN-037). */
-  onOpenMatrix: () => void;
+  onOpenMatrix: (historyOverride?: Readonly<{ slot: WorkoutSlot; source: HistorySource }>) => void;
   /** UI-OWN-043: полоса участников группы; `finishInput` дописывает ввод перед переключением. */
   renderParticipants?: (finishInput: () => Promise<boolean>, mesocycleId: string | null | undefined, loading: boolean,
     /** Загрузить тренировку участника заранее: экран переключается, когда данные уже есть (PART-FLICKER-1). */
@@ -122,7 +124,7 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
   onPickExercises: (replace?: string) => void;
   picked: PickedExercise | null;
   /** «›» у названия — карточка упражнения. */
-  onOpenExercise?: (exerciseId: string) => void;
+  onOpenExercise?: (clientId: string, exerciseId: string) => void;
   /** Плановое упражнение, к которому один раз прокрутить дневник при открытии (возврат с панели таймера отдыха). */
   focusExerciseId?: string | null;
   focusExerciseRequest?: number;
@@ -130,7 +132,7 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
   useKeepAwake();
   restTimerDiagnostics.render("workout");
   // Возврат с таймера отдыха: после раскладки прокручиваем к упражнению, из которого он запущен, один раз на открытие.
-  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const bodyY = useRef(0);
   const bodyRef = useRef<View>(null);
   const cardRefs = useRef(new Map<string, View>()).current;
@@ -176,6 +178,8 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
     setNotice(effect.kind === "MARKED" ? `Запись на ${time} в календаре отмечена проведённой.` : `Отметка «проведена» у записи на ${time} в календаре снята.`);
   }, []);
   const diary = useWorkoutDiary(slot, plans, execution, metricsOf, unilateralOf, startRest, calendarEffect);
+  const historySheet = useRef<BottomSheetModal>(null);
+  const [historyOpening, setHistoryOpening] = useState(0);
   // «Макс.» под упражнением — рекорд веса клиента по упражнению за всё время (как «тяжелее всего» в истории упражнения): от недели и
   // тренировки не зависит, поэтому ключ — клиент и упражнения показанной тренировки; при смене недели с теми же упражнениями запроса нет.
   // Запись дневника сбрасывает кэш и через короткую паузу (быстрый ввод — один запрос) перечитывает рекорд: он сразу и растёт, и
@@ -281,6 +285,7 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
   const [navigationLoaded, setNavigationLoaded] = useState(false);
   const [navigationError, setNavigationError] = useState<string | null>(null);
   const navigationAuthorized = useRef(false);
+  const pickingExercises = useRef(false);
   // UI-OWN-037: правка плана из дневника — действие на месте, затем выбор области в окне.
   const menuSheet = useRef<BottomSheetModal>(null);
   const supersetSheet = useRef<BottomSheetModal>(null);
@@ -348,6 +353,16 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
     setNavigationError(null);
     return true;
   }, [flushPending, diary.finishSaving]);
+  const pickExercises = (replace?: string) => {
+    if (busy || sharing || diary.switching || pickingExercises.current) return;
+    pickingExercises.current = true;
+    setBusy(true);
+    void finishInput().then((saved) => {
+      if (saved) { Keyboard.dismiss(); onPickExercises(replace); }
+    }).catch(() => {
+      setNavigationError("Не удалось сохранить весь ввод. Проверьте поля и повторите переход — введённые значения оставлены на экране.");
+    }).finally(() => { pickingExercises.current = false; setBusy(false); });
+  };
   const changeWeek = async (index: number) => {
     if (busy || changingWeek.current || diary.switching || !navigationCurrent || index === slot.weekIndex) return;
     const targetWeek = weekNavigation?.weeks.find((week) => week.index === index);
@@ -492,6 +507,11 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
     return { name: lookup.get(exercise.exerciseId)?.name ?? "Упражнение",
       rest: exercise.restSec === null ? null : formatDuration(exercise.restSec), sets: exercise.sets.map((set) => {
       const fact = state.facts.get(set.id);
+      if (fact?.sides) {
+        const sideText = (values: SetValues, drops: readonly SetValues[]) =>
+          hasValues(values) || drops.some(hasValues) ? labeledWithDrops(values, drops, fields, rawOf) : "—";
+        return `Л: ${sideText(fact.sides.left.values, fact.sides.left.drops ?? [])} · П: ${sideText(fact.sides.right.values, fact.sides.right.drops ?? [])}`;
+      }
       return fact !== undefined && hasValues(fact.values) ? labeledWithDrops(fact.values, fact.drops, fields, rawOf)
         : `план: ${labeledPlan(planText(set, fields), fields)}`;
     }) };
@@ -515,7 +535,12 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
   const openMatrix = () => {
     if (busy) return;
     setBusy(true);
-    void finishInput().then((saved) => { if (saved) { Keyboard.dismiss(); onOpenMatrix(); } }).finally(() => setBusy(false));
+    void finishInput().then((saved) => {
+      if (saved) {
+        Keyboard.dismiss();
+        onOpenMatrix(diary.history.overridden ? { slot, source: diary.history.source } : undefined);
+      }
+    }).finally(() => setBusy(false));
   };
   const pinch = Gesture.Pinch().onEnd((event) => {
     "worklet";
@@ -526,9 +551,9 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
     menuSheet.current?.dismiss();
     const exercise = menuFor;
     if (exercise === null) return;
+    if (action === "replace") { pickExercises(exercise.id); return; }
     flushPending();
     if (action === "order") setOrdering(workout.exercises.map((item) => item.id));
-    else if (action === "replace") onPickExercises(exercise.id);
     else if (action === "superset") supersetSheet.current?.present();
     else if (action === "leaveSuperset") setEdit({ kind: "leaveSuperset", exerciseId: exercise.id });
     else if (action === "remove") setEdit({ kind: "remove", exerciseId: exercise.id });
@@ -546,7 +571,9 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
     // Как в 2.0: разминка — новый подход сверху, выбранный подход не меняется.
     if (setType === "WARMUP") { void addWarmup(target.exercise); return; }
     // Заполненные мини-сеты не убираются молча: сначала вопрос.
-    if (targetFact?.setType === "DROP" && targetFact.drops.some(hasValues)) { setRemoveDrops({ target, setType }); return; }
+    if (targetFact?.setType === "DROP" && (targetFact.drops.some(hasValues)
+      || targetFact.sides !== null && targetFact.sides !== undefined && [targetFact.sides.left, targetFact.sides.right]
+        .some((side) => (side.drops ?? []).some(hasValues)))) { setRemoveDrops({ target, setType }); return; }
     onSave(target, { setType });
   };
 
@@ -555,8 +582,15 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
       {participants}
       <GestureDetector gesture={pinch}>
       <View style={styles.scrollArea}>
-      <KeyboardAwareScrollView ref={scrollRef} style={{ backgroundColor: colors.canvas }} contentContainerStyle={[styles.content, styles.contentFlush]}
-        keyboardShouldPersistTaps="handled" bottomOffset={24}>
+      <ScrollView ref={scrollRef} style={{ backgroundColor: colors.canvas }} contentContainerStyle={[styles.content, styles.contentFlush]}
+        onLayout={(event) => { const { x, y, width, height } = event.nativeEvent.layout; keyboardDiagnostics.record("workout-scroll-layout", { x, y, width, height }); }}
+        onContentSizeChange={(width, height) => keyboardDiagnostics.record("workout-scroll-content", { width, height })}
+        scrollEventThrottle={KEYBOARD_DIAGNOSTICS ? 200 : undefined}
+        onScroll={KEYBOARD_DIAGNOSTICS ? (event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          keyboardDiagnostics.record("workout-scroll", { y: contentOffset.y, contentHeight: contentSize.height, viewportHeight: layoutMeasurement.height });
+        } : undefined}
+        keyboardShouldPersistTaps="handled">
         <View style={[styles.topCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.titleRow}>
             <View style={[styles.stripe, { backgroundColor: colors.accentFill }]} />
@@ -615,17 +649,26 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
           <Text numberOfLines={1} style={[styles.meta, { color: colors.textSecondary }]}>{diaryTimeNote(state.session ?? NO_SESSION) || " "}</Text>
           <View style={styles.actions}>
             {([
-              { label: "Добавить упражнение", icon: <Plus size={16} color={colors.accentInk} strokeWidth={2.2} />,
-                onPress: () => { flushPending(); Keyboard.dismiss(); onPickExercises(); } },
-              { label: "Обзор программы", icon: <LayoutGrid size={16} color={colors.accentInk} strokeWidth={2} />, onPress: openMatrix },
-              { label: "Поделиться", icon: <Share2 size={16} color={colors.accentInk} strokeWidth={2} />, onPress: share },
-            ] as const).map((action) => (
-              <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy || sharing}
-                onPress={action.onPress} style={({ pressed }) => [styles.action, {
-                  backgroundColor: pressed ? colors.surfaceRaised : colors.accentSoft, opacity: busy || sharing ? 0.6 : 1 }]}>
-                {action.icon}
-                <Text numberOfLines={2} style={[styles.actionText, { color: colors.accentInk }]}>{action.label}</Text>
-              </Pressable>
+              [
+                { label: "Добавить упражнение", icon: <Plus size={16} color={colors.accentInk} strokeWidth={2.2} />, onPress: () => pickExercises() },
+                { label: "Обзор программы", icon: <LayoutGrid size={16} color={colors.accentInk} strokeWidth={2} />, onPress: openMatrix },
+              ],
+              [
+                { label: "История", icon: <History size={16} color={colors.accentInk} strokeWidth={2} />,
+                  onPress: () => { Keyboard.dismiss(); setHistoryOpening((value) => value + 1); historySheet.current?.present(); } },
+                { label: "Поделиться", icon: <Share2 size={16} color={colors.accentInk} strokeWidth={2} />, onPress: share },
+              ],
+            ] as const).map((row) => (
+              <View key={row[0].label} style={styles.actionRow}>
+                {row.map((action) => (
+                  <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy || sharing}
+                    onPress={action.onPress} style={({ pressed }) => [styles.action, {
+                      backgroundColor: pressed ? colors.surfaceRaised : colors.accentSoft, opacity: busy || sharing ? 0.6 : 1 }]}>
+                    {action.icon}
+                    <Text style={[styles.actionText, { color: colors.accentInk }]}>{action.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
             ))}
           </View>
           {weekNavigation !== null ? (
@@ -688,9 +731,9 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
               <View style={styles.cardHead}>
                 {info?.thumbnail != null ? <Image source={info.thumbnail} resizeMethod="resize" style={[styles.thumb, { backgroundColor: colors.input }]} /> : null}
                 <View style={styles.exerciseText}>
-                  <Pressable accessibilityRole={onOpenExercise === undefined ? undefined : "button"} disabled={onOpenExercise === undefined}
+                  <Pressable accessibilityRole={onOpenExercise === undefined ? undefined : "button"} disabled={onOpenExercise === undefined || diary.switching}
                     accessibilityLabel={`${info?.name ?? "Упражнение"}. Открыть карточку упражнения`} hitSlop={4}
-                    onPress={() => onOpenExercise?.(exercise.exerciseId)} style={styles.nameRow}>
+                    onPress={() => onOpenExercise?.(diary.displayedSlot.clientId, exercise.exerciseId)} style={styles.nameRow}>
                     <Text style={[styles.exercise, styles.nameText, { color: colors.textPrimary }]}>{info?.name ?? "Упражнение"}</Text>
                     {onOpenExercise !== undefined ? <ChevronRight size={16} color={colors.accentInk} strokeWidth={2.4} /> : null}
                   </Pressable>
@@ -730,22 +773,15 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
                   {exercise.instruction}
                 </Text>
               ) : null}
-              <View style={[styles.row, styles.headRow]}>
-                {/* Заголовки — в одну строку: в ручном режиме колонкам теснее, шрифт ужимается, а не переносится. */}
-                <Text {...oneLine} style={[styles.markerSpace, styles.head, { color: colors.textMuted }]}>Сет</Text>
-                <Text {...oneLine} style={[styles.grow, styles.head, { color: colors.textMuted }]}>План</Text>
-                <Text {...oneLine} style={[styles.grow, styles.head, { color: colors.textMuted }]}>Пред.</Text>
-                {fields.map((field) => <Text key={field} {...oneLine} style={[styles.inputHead, styles.head, { color: colors.textMuted }]}>{fieldHeaders[field]}</Text>)}
-                <Text {...oneLine} style={[styles.sideHead, styles.head, { color: colors.textMuted }]}>RPE</Text>
-                {mode === "MANUAL" ? <View style={styles.side} /> : null}
-              </View>
-              {rows.map(({ item, number }) => (
-                <SetRow key={extraIds.has(item.set.id) ? item.set.id : `p:${item.position}`} scopeKey={diary.displayedKey}
-                  exercise={exercise} set={item.set} position={item.position} number={number}
-                  fact={state.facts.get(item.set.id)} previous={previous.get(item.set.id)} fields={fields} mode={mode}
-                  sided={info?.unilateral === true} confirming={confirmingOf(item.set.id)}
-                  pending={pending} onSave={onSave} onToggle={onToggle} onPickType={onPickType} onPickRpe={onPickRpe} />
-              ))}
+              <WorkoutSetTable fields={fields} mode={mode} sided={info?.unilateral === true}>
+                {rows.map(({ item, number }) => (
+                  <SetRow key={extraIds.has(item.set.id) ? item.set.id : `p:${item.position}`} scopeKey={diary.displayedKey}
+                    exercise={exercise} set={item.set} position={item.position} number={number}
+                    fact={state.facts.get(item.set.id)} previous={previous.get(item.set.id)} fields={fields} mode={mode}
+                    sided={info?.unilateral === true} confirming={confirmingOf(item.set.id)}
+                    pending={pending} onSave={onSave} onToggle={onToggle} onPickType={onPickType} onPickRpe={onPickRpe} />
+                ))}
+              </WorkoutSetTable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Добавить подход: ${info?.name ?? "упражнение"}`}
                 onPress={() => { flushPending(); setEdit({ kind: "addSet", exerciseId: exercise.id }); }}
                 style={({ pressed }) => [styles.addSet, { borderColor: colors.accentInk, backgroundColor: pressed ? colors.accentSoft : "transparent" }]}>
@@ -760,6 +796,13 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
         // Суперсет — одна сплошная рамка вокруг всех его карточек.
         return run.length > 1 ? <SupersetBorder key={run[0]!.lineageId ?? run[0]!.id} radius={22} gap={12}>{cards}</SupersetBorder> : cards[0];
         })}
+        <Pressable accessibilityRole="button" accessibilityLabel="Добавить упражнение" disabled={busy || sharing || diary.switching}
+          onPress={() => pickExercises()}
+          style={({ pressed }) => [styles.addSet, { borderColor: colors.accentInk,
+            backgroundColor: pressed ? colors.accentSoft : "transparent", opacity: busy || sharing || diary.switching ? 0.5 : 1 }]}>
+          <Plus size={15} color={colors.accentInk} strokeWidth={2.2} />
+          <Text style={[styles.addSetText, { color: colors.accentInk }]}>Упражнение</Text>
+        </Pressable>
         <View style={styles.outcomes}>
           {(["COMPLETED", "MISSED", "CANCELLED"] as const).map((item) => {
             const active = outcome === item;
@@ -781,7 +824,7 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
           </Pressable>
         ) : null}
         </View> : null}
-      </KeyboardAwareScrollView>
+      </ScrollView>
       </View>
       </GestureDetector>
       {/* PC §48.86.13: ручная правка отметок; окончание после полуночи учитывается, длительность — только при валидной паре. */}
@@ -811,6 +854,9 @@ export function WorkoutScreen({ slot, clientName, plans, execution, restTimers, 
         onConfirm={(seconds) => { if (restFor !== null) editRest(restFor, seconds); }}
         onClear={() => { if (restFor !== null) editRest(restFor, null); }}
         onClose={() => setRestFor(null)} />
+      <WorkoutHistorySheet ref={historySheet} opening={historyOpening} source={diary.history.source}
+        overridden={diary.history.overridden} weeks={diary.history.previousWeeks}
+        onApply={async (source, scope) => { await diary.history.apply(source, scope); historySheet.current?.dismiss(); }} />
       <ActiveWorkoutsSheet ref={activeSheet} cards={others}
         onOpen={(card) => {
           if (busy) return;

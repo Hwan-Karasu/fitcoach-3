@@ -1,3 +1,4 @@
+import type { PortionRounding } from "./NutrientPrecision.ts";
 import type { FoodBasis, FoodBasisUnit, FoodProduct, Nutrients } from "./FoodModel.ts";
 import { scaleNutrients } from "./FoodRules.ts";
 import type { Recipe } from "./RecipeModel.ts";
@@ -8,6 +9,7 @@ import { recipeBases } from "./RecipeRules.ts";
  * количество и итоговые значения. Дневная запись хранит его целиком; правка каталога прошлые дни не меняет (§49.5.2).
  */
 export interface FoodSnapshot {
+  readonly rounding?: PortionRounding;
   /** Устойчивая ссылка на источник; продукт или рецепт могут быть позже скрыты. */
   readonly source: Readonly<{ kind: "FOOD" | "RECIPE"; id: string }>;
   readonly name: string;
@@ -22,7 +24,7 @@ export interface FoodSnapshot {
 }
 
 export function snapshotOfFood(food: FoodProduct, quantityX10: number): FoodSnapshot {
-  const perBasis: Nutrients = { kcalX10: food.kcalX10, proteinX10: food.proteinX10, fatX10: food.fatX10, carbsX10: food.carbsX10 };
+  const perBasis: Nutrients = { kcalX100: food.kcalX100, proteinX100: food.proteinX100, fatX100: food.fatX100, carbsX100: food.carbsX100 };
   return { source: { kind: "FOOD", id: food.id }, name: food.name, brand: food.brand, basis: { unit: food.unit, amountX10: food.amountX10 },
     perBasis, quantityX10, eaten: scaleNutrients(food, quantityX10), ingredients: [] };
 }

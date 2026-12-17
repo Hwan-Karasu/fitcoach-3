@@ -12,11 +12,11 @@ interface CellLink {
 }
 const labels = ["План", "Пред.", "Повт.", "Кг", "Дата", "Тип", "Выполнен", "Сек", "М"];
 const valueText = (v: TransferValues): string => [v.reps === null ? "" : `${v.reps}`, v.loadGrams === null ? "" : `${v.loadGrams / 1000} кг`, v.durationSec === null ? "" : `${v.durationSec} с`, v.distanceM === null ? "" : `${v.distanceM} м`].filter(Boolean).join(" × ");
-const factText = (f: TransferFact): string => f.sides ? `Л: ${valueText(f.sides.left.values)} / П: ${valueText(f.sides.right.values)}` : [f.values, ...f.drops].map(valueText).join(" → ");
+const factText = (f: TransferFact): string => f.sides ? `Л: ${[f.sides.left.values, ...(f.sides.left.drops ?? [])].map(valueText).join(" → ")} / П: ${[f.sides.right.values, ...(f.sides.right.drops ?? [])].map(valueText).join(" → ")}` : [f.values, ...f.drops].map(valueText).join(" → ");
 function metricCell(f: TransferFact | null, field: keyof TransferValues, factor = 1): string | number | null {
   const cell = (v: TransferValues) => v[field] === null ? null : v[field]! / factor;
   if (!f) return null;
-  if (f.sides) return `Л: ${cell(f.sides.left.values) ?? "—"} / П: ${cell(f.sides.right.values) ?? "—"}`;
+  if (f.sides) return `Л: ${[f.sides.left.values, ...(f.sides.left.drops ?? [])].map((v) => cell(v) ?? "—").join(" → ")} / П: ${[f.sides.right.values, ...(f.sides.right.drops ?? [])].map((v) => cell(v) ?? "—").join(" → ")}`;
   return f.drops.length ? [f.values, ...f.drops].map((v) => cell(v) ?? "—").join(" → ") : cell(f.values);
 }
 export const matrixPlanText = (s: TransferSet): string => [s.reps === null ? "" : s.repsMax === null ? String(s.reps) : `${s.reps}–${s.repsMax}`, s.loadGrams === null ? "" : `${s.loadGrams / 1000} кг`, s.durationSec === null ? "" : `${s.durationSec} с`, s.distanceM === null ? "" : `${s.distanceM} м`].filter(Boolean).join(" × ");

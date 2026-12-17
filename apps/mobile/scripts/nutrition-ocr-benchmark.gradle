@@ -1,0 +1,81 @@
+// Use only with the OCR benchmark. The regular bundle and application ID are unchanged.
+def paddleHashes = [
+    'assets/paddle/det.onnx': 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
+    'assets/paddle/rec.onnx': 'b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd',
+    'assets/paddle/rec.yml': '025039bac23eb4a308efcefa4d58eab3af440767815c6ba6938468bf6353ee5a',
+    'onnxruntime-android-1.21.1.aar': '30e594a4b9246fe3ca25768570e90f71e6d33ceb7b7dd72f92dcd7c267611d3f',
+    'opencv-4.12.0.aar': 'f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0'
+]
+
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.afterEvaluate {
+            project.extensions.getByName('react').getEntryFile().set(project.file('../../scripts/nutrition-ocr-benchmark.tsx'))
+        }
+        project.plugins.withId('com.android.application') {
+            project.androidComponents.finalizeDsl { android ->
+                def paddlePath = project.providers.gradleProperty('nutritionPaddleDirectory').orNull
+                android.buildTypes.release.applicationIdSuffix = paddlePath == null ? '.ocrbench' : '.ocrlab'
+                if (paddlePath != null) {
+                    def paddle = project.file(paddlePath)
+                    def sdk = new File(paddle, 'PaddleOCR-77ddbafccdee5020368c16c6960e6ff51e40b971/deploy/ppocr-android/ppocr-sdk/src/main/java')
+                    android.sourceSets.release.java.srcDirs(project.file('../../scripts/nutrition-ocr-android'), sdk)
+                    android.sourceSets.release.manifest.srcFile(project.file('../../scripts/nutrition-ocr-android/AndroidManifest.xml'))
+                    android.sourceSets.release.assets.srcDir(new File(paddle, 'assets'))
+                    android.packaging.jniLibs.pickFirsts.add('**/libc++_shared.so')
+                }
+            }
+        }
+        def paddlePath = project.providers.gradleProperty('nutritionPaddleDirectory').orNull
+        if (paddlePath != null) {
+            def paddle = project.file(paddlePath)
+            def localOpenCv = project.providers.gradleProperty('nutritionPaddleOpenCvAar').orNull
+            def localDigest = project.providers.gradleProperty('nutritionPaddleOpenCvSha256').orNull
+            if ((localOpenCv == null) != (localDigest == null) || (localDigest != null && !(localDigest ==~ /[a-f0-9]{64}/))) {
+                throw new GradleException('Custom OpenCV requires both its AAR path and lowercase SHA-256')
+            }
+            def opencvName = 'opencv-4.12.0.aar'
+            def opencv = localOpenCv == null ? new File(paddle, opencvName) : project.file(localOpenCv)
+            def artifacts = paddleHashes.findAll { name, digest -> name != opencvName }
+                .collectEntries { name, digest -> [(new File(paddle, name)): digest] }
+            artifacts[opencv] = localDigest ?: paddleHashes[opencvName]
+            artifacts.each { file, expected ->
+                def digest = java.security.MessageDigest.getInstance('SHA-256')
+                file.withInputStream { stream ->
+                    byte[] buffer = new byte[65536]
+                    int size
+                    while ((size = stream.read(buffer)) > 0) { digest.update(buffer, 0, size) }
+                }
+                if (digest.digest().encodeHex().toString() != expected) throw new GradleException("Checksum mismatch: ${file}")
+            }
+            project.afterEvaluate {
+                project.dependencies.add('implementation', project.files(new File(paddle, 'onnxruntime-android-1.21.1.aar'), opencv))
+                project.dependencies.add('implementation', project.project(':nutrition-label-ocr'))
+                project.dependencies.add('implementation', 'cz.adaptech.tesseract4android:tesseract4android:4.9.0')
+                def upstream = project.rootProject.layout.buildDirectory.file('generated/autolinking/autolinking.json')
+                def benchmark = project.layout.buildDirectory.file('generated/nutritionOcrBenchmark/autolinking.json')
+                def config = project.tasks.register('prepareNutritionOcrBenchmarkAutolinking') {
+                    inputs.file(upstream)
+                    outputs.file(benchmark)
+                    doLast {
+                        def model = new groovy.json.JsonSlurper().parse(upstream.get().asFile)
+                        model.dependencies['nutrition-ocr-benchmark'] = [
+                            name: 'nutrition-ocr-benchmark',
+                            platforms: [android: [
+                                packageImportPath: 'import com.fitcoach.v3.ocrbench.PaddleBenchmarkPackage;',
+                                packageInstance: 'new PaddleBenchmarkPackage()'
+                            ]]
+                        ]
+                        def file = benchmark.get().asFile
+                        file.parentFile.mkdirs()
+                        file.setText(groovy.json.JsonOutput.toJson(model), 'UTF-8')
+                    }
+                }
+                project.tasks.named('generateAutolinkingPackageList') {
+                    dependsOn(config)
+                    autolinkInputFile.set(benchmark)
+                }
+            }
+        }
+    }
+}

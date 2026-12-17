@@ -4,9 +4,11 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { InlineNotice, LoadingState, SearchableSelect, SelectionChip } from "../../../../shared/ui/components/public.ts";
 import { usePrototypeTheme } from "../../../../shared/ui/theme/PrototypeThemeProvider.tsx";
 import { withAlpha } from "../../../../shared/ui/theme/colorAlpha.ts";
-import { parseLoad, useExerciseLookup, weekTypeLabels, weekTypeTone, type ExerciseLookupPort, type Mesocycle,
+import { historyWeeks, parseLoad, useExerciseLookup, weekTypeLabels, weekTypeTone, type ExerciseLookupPort, type Mesocycle,
   type TrainingPlansRepositoryPort, type TrainingProgram, type WeekType } from "../../plans/public.ts";
-import type { SetFact, SetValues } from "../domain/ExecutionModel.ts";
+import type { SetFact, SetValues, WorkoutSlot } from "../domain/ExecutionModel.ts";
+import { createWorkoutHistory, workoutHistoryWeek } from "../domain/WorkoutHistory.ts";
+import { DEFAULT_HISTORY_MODE, historyContext, type HistorySource } from "../../../../shared/training-transfer/TrainingHistory.ts";
 import type { TrainingExecutionPort } from "../domain/TrainingExecutionPort.ts";
 import { SerialWriteQueue } from "../application/SerialWriteQueue.ts";
 import { diaryFields, compactWithDrops, parseField, planText } from "./setFormat.ts";
@@ -25,6 +27,7 @@ interface MatrixVersion {
   readonly label: string;
   readonly current: boolean;
   readonly weeks: readonly MatrixWeek[];
+  readonly cycle?: Mesocycle;
 }
 
 const dateOf = (iso: string) => {
@@ -50,7 +53,8 @@ function versionLabel(validFrom: string, validTo: string | null): string {
  * закреплённые названия и недели), поэтому масштаб плавный. Историческая версия — только просмотр (§48.5.4). Масштаб и
  * позиция запоминаются по мезоциклу и версии, пока экран открыт; обновление данных страницу не перезагружает.
  */
-export function ProgramMatrixScreen({ clientId, programId, plans, execution, exercises, onProgramTitle }: Readonly<{
+export function ProgramMatrixScreen({ clientId, programId, plans, execution, exercises, onProgramTitle, historyOverride }: Readonly<{
+  historyOverride?: Readonly<{ slot: WorkoutSlot; source: HistorySource }>;
   clientId: string;
   programId: string;
   /** Название программы — в шапку экрана (вместо имени клиента). */
@@ -115,8 +119,9 @@ export function ProgramMatrixScreen({ clientId, programId, plans, execution, exe
             weeks: item.weeks.map((week) => ({ index: week.index, caption: null, workouts: week.workouts })) })))
           : plans.getMesocycleVersions(clientId, programId, mesocycleId ?? "").then((items) => items.map((item) => ({ id: item.id,
             label: versionLabel(item.validFrom, item.validTo), current: item.validTo === null,
+            cycle: item.structure,
             weeks: item.structure.weeks.map((week) => ({ index: week.index, caption: weekTypeLabels[week.type], type: week.type, workouts: week.workouts })) }))),
-        execution.listProgramExecutions(clientId, programId),
+        execution.listProgramExecutions(clientId, programId, true),
       ]);
       if (!active) return;
       setVersions(loadedVersions);
@@ -136,9 +141,23 @@ export function ProgramMatrixScreen({ clientId, programId, plans, execution, exe
   }, [clientId, execution, plans, programId]);
 
   const version = versions?.find((item) => item.id === versionId) ?? versions?.[0];
+  const comparisonWeeks = useMemo(() => {
+    const displayedCycle = version?.cycle;
+    return historyWeeks(displayedCycle === undefined ? [] : mesocycles.map((cycle) =>
+      cycle.id === displayedCycle.id ? displayedCycle : cycle), version?.weeks);
+  }, [mesocycles, version]);
+  const resolveHistory = useMemo(() => createWorkoutHistory(comparisonWeeks, executions), [comparisonWeeks, executions]);
   const matrix: ProgramMatrix | null = useMemo(() => version === undefined || lookup === null ? null
     : buildProgramMatrix(version.weeks, executions, (exerciseId) => diaryFields(lookup.get(exerciseId)?.metrics ?? []),
-      { plan: planText, values: compactWithDrops }), [executions, lookup, version]);
+      { plan: planText, values: compactWithDrops }, (week, workout, current) => {
+        const slot = { clientId, programId, weekIndex: week.index, plannedWorkoutId: workout.id };
+        const historyWeek = workoutHistoryWeek(comparisonWeeks, slot);
+        const overrideSlot = historyOverride?.slot;
+        const overridden = overrideSlot?.clientId === clientId && overrideSlot.programId === programId
+          && overrideSlot.weekIndex === week.index && overrideSlot.plannedWorkoutId === workout.id;
+        return historyWeek === undefined ? new Map() : resolveHistory(historyWeek.id, workout, current,
+          overridden && historyOverride !== undefined ? historyOverride.source : { mode: program?.historyMode ?? DEFAULT_HISTORY_MODE });
+      }), [clientId, comparisonWeeks, executions, historyOverride, lookup, program?.historyMode, programId, resolveHistory, version]);
   const editable = version?.current === true;
 
   // Правка факта прямо в ячейке: тот же порт, что дневник; остальные значения подхода сохраняются.
@@ -151,14 +170,20 @@ export function ProgramMatrixScreen({ clientId, programId, plans, execution, exe
     void queue.run(async () => {
       const latest = acked.current.get(key);
       const fact = latest !== undefined && (target.fact === null || latest.revision >= target.fact.revision) ? latest : target.fact;
-      const result = await execution.saveSet({ slot: { clientId, programId, weekIndex, plannedWorkoutId: workoutId },
+      const slot = { clientId, programId, weekIndex, plannedWorkoutId: workoutId };
+      const week = workoutHistoryWeek(comparisonWeeks, slot);
+      const workout = week?.workouts.find((item) => item.id === workoutId);
+      const exercise = workout?.exercises.find((item) => item.id === target.plannedExerciseId);
+      const set = exercise?.sets.find((item) => item.id === target.plannedSetId);
+      const result = await execution.saveSet({ slot,
         plannedExerciseId: target.plannedExerciseId, exerciseId: target.exerciseId, plannedSetId: target.plannedSetId,
+        ...(week && workout && exercise && set ? { historyContext: historyContext(week, workout, exercise, set) } : {}),
         position: target.position, metrics: lookup?.get(target.exerciseId)?.metrics ?? [],
         values: { ...(fact?.values ?? EMPTY), ...patch }, drops: fact?.drops ?? [], rpe: fact?.rpe ?? null,
         setType: fact?.setType ?? "NORMAL", expectedRevision: fact?.revision ?? null });
       acked.current.set(key, result.fact);
     }, { onError: () => { if (inputRef.current === inputKey) { setSaveError("Не удалось сохранить значение — матрица обновлена, повторите ввод."); setRevision((value) => value + 1); } } });
-  }, [clientId, execution, inputKey, lookup, programId, queue]);
+  }, [clientId, comparisonWeeks, execution, inputKey, lookup, programId, queue]);
 
   // Правка из страницы: идентификатор ячейки → цель записи; значение проверяется, как раньше в поле ввода.
   const targets = useMemo(() => matrix === null ? null : matrixEditTargets(matrix), [matrix]);

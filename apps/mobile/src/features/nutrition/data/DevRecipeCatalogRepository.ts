@@ -26,8 +26,8 @@ type IngredientRow = FoodProduct & { readonly recipeId: string; readonly quantit
 
 const recipeColumns = `id, name, details_json AS detailsJson, created_at AS createdAt, servings_x10 AS servingsX10, cooked_mass_x10 AS cookedMassX10, description, favorite, in_cookbook AS inCookbook, revision, archived_at AS archivedAt`;
 const ingredientColumns = `i.recipe_id AS recipeId, i.quantity_x10 AS quantityX10, f.id AS id, f.name AS name, f.brand AS brand,
-  f.basis_unit AS unit, f.basis_amount_x10 AS amountX10, f.kcal_x10 AS kcalX10, f.protein_x10 AS proteinX10, f.fat_x10 AS fatX10,
-  f.carbs_x10 AS carbsX10, f.barcode AS barcode, f.grams_per_piece_x10 AS gramsPerPieceX10, f.revision AS revision, f.archived_at AS archivedAt`;
+  f.basis_unit AS unit, f.basis_amount_x10 AS amountX10, f.kcal_x100 AS kcalX100, f.protein_x100 AS proteinX100, f.fat_x100 AS fatX100,
+  f.carbs_x100 AS carbsX100, f.barcode AS barcode, f.grams_per_piece_x10 AS gramsPerPieceX10, f.revision AS revision, f.archived_at AS archivedAt`;
 
 async function load(reader: SqliteStatementPort, workspaceId: string, where: string, bindings: readonly (string | number)[]): Promise<readonly Recipe[]> {
   const rows = await reader.all<RecipeRow>(`SELECT ${recipeColumns} FROM recipes WHERE workspace_id = ? ${where}`, [workspaceId, ...bindings]);
@@ -38,8 +38,8 @@ async function load(reader: SqliteStatementPort, workspaceId: string, where: str
   [workspaceId, ...rows.map((row) => row.id)]);
   return rows.map((row) => ({ ...row, details: row.detailsJson === null ? null : JSON.parse(row.detailsJson) as RecipeDetails, favorite: row.favorite === 1, inCookbook: row.inCookbook === 1, ingredients: lines.filter((line) => line.recipeId === row.id).map((line) => ({
     quantityX10: line.quantityX10,
-    food: { id: line.id, name: line.name, brand: line.brand, unit: line.unit, amountX10: line.amountX10, kcalX10: line.kcalX10,
-      proteinX10: line.proteinX10, fatX10: line.fatX10, carbsX10: line.carbsX10, barcode: line.barcode, gramsPerPieceX10: line.gramsPerPieceX10, revision: line.revision, archivedAt: line.archivedAt },
+    food: { id: line.id, name: line.name, brand: line.brand, unit: line.unit, amountX10: line.amountX10, kcalX100: line.kcalX100,
+      proteinX100: line.proteinX100, fatX100: line.fatX100, carbsX100: line.carbsX100, barcode: line.barcode, gramsPerPieceX10: line.gramsPerPieceX10, revision: line.revision, archivedAt: line.archivedAt },
   })) }));
 }
 

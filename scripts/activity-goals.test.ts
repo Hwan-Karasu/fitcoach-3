@@ -17,8 +17,8 @@ test("UIX-05: доля цели — нет данных остаётся «не�
   assert.equal(goalFraction(5, 0), null, "цель ноль — деления нет");
 });
 
-const entry = (id: string, slot: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK", kcalX10: number): EatenEntry => ({ id, clientId: "c", localDate: "2026-11-10", slot,
-  snapshot: { eaten: { kcalX10, proteinX10: 0, fatX10: 0, carbsX10: 0 } } } as unknown as EatenEntry);
+const entry = (id: string, slot: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK", kcalX100: number): EatenEntry => ({ id, clientId: "c", localDate: "2026-11-10", slot,
+  snapshot: { eaten: { kcalX100, proteinX100: 0, fatX100: 0, carbsX100: 0 } } } as unknown as EatenEntry);
 
 test("UIX-05: число приёмов пищи — приёмы с записями, а не число записей; пустой день — 0", () => {
   assert.equal(mealCount(summarizeDay("2026-11-10", [])), 0);

@@ -21,6 +21,9 @@
 | `docs/CODE_AUDIT_2026-10-27.md` | Технический аудит всего приложения: реестр CA-01…CA-24, очистка, зависимости, ограничения |
 | `docs/IMPORT_ENGINE_V2.md` | Новый движок импорта и экспорта Excel: решения владельца, конвейер, срезы S1–S5, риски |
 | `docs/PROJECT_STATUS.md` | Текущее состояние нового репозитория и следующий task |
+| `docs/research/nutrition-label-scanner-feasibility.md` | NUT-LABEL-01: исследование, локальный сканер КБЖУ, сотые и открытые device/quality gates |
+| `docs/research/nutrition-label-formats-audit.md` | Примеры маркировки RU/EN, границы парсера, настройки OCR и измерение состава APK |
+| `docs/research/nutrition-label-photo-corpus.md` | Корпус этикеток и результаты сравнения Tesseract и PaddleOCR на Android |
 
 Нормативные документы не дублируются в этом репозитории. Единственная актуальная
 копия находится в `../FitCoach_3_DOCUMENTS_SYNCED_2026-10-14` и проверяется через

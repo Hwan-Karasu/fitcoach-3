@@ -76,7 +76,7 @@ export function factTonnage(fact: SetFact, info: ExerciseInfo | undefined, body:
   const plain = metrics.includes("load") && metrics.includes("reps");
   if (!added && !assisted && !plain) return null;
   const pieces = fact.sides === null ? [fact.values, ...fact.drops]
-    : [fact.sides.left, fact.sides.right].filter((side) => side.confirmed).map((side) => side.values);
+    : [fact.sides.left, fact.sides.right].filter((side) => side.confirmed).flatMap((side) => [side.values, ...(side.drops ?? [])]);
   const known = pieces.flatMap((values) => {
     if (values.reps === null || values.loadGrams === null) return [];
     const load = values.loadGrams / 1000;

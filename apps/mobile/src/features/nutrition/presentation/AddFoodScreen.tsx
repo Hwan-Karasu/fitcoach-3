@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Check, ChevronDown, Star } from "lucide-react-native";
+import { Camera, Check, ChevronDown, Star, Trash2 } from "lucide-react-native";
 import { AppButton, AppIconButton, ConfirmDialog, EmptyState, InlineNotice, LoadingState, ScreenHeader, SearchField, SegmentedControl, SelectionChip, TextField } from "../../../shared/ui/components/public.ts";
 import { usePrototypeTheme } from "../../../shared/ui/theme/PrototypeThemeProvider.tsx";
 import { fonts } from "../../../shared/ui/theme/typography.ts";
@@ -80,7 +80,7 @@ function ItemCard({ item, selected, selectedLabel, draft, open, onToggleOpen, on
     try { return snapshotFor(item, recipeUnit, quantity).eaten; } catch { return null; }
   }, [item, recipeUnit, quantity]);
   const name = itemName(item);
-  const sub = item.kind === "FOOD" ? [item.food.brand, `${basisText(basis)}: ${kcalText({ kcalX10: item.food.kcalX10, proteinX10: null, fatX10: null, carbsX10: null })}`]
+  const sub = item.kind === "FOOD" ? [item.food.brand, `${basisText(basis)}: ${kcalText({ kcalX100: item.food.kcalX100, proteinX100: null, fatX100: null, carbsX100: null })}`]
     .filter((part) => part !== null).join(" · ") : `Рецепт · ${item.recipe.ingredients.length} ингр.`;
 
   const save = () => {
@@ -160,7 +160,7 @@ function ItemCard({ item, selected, selectedLabel, draft, open, onToggleOpen, on
  * Добавление еды в приём пищи (§49.2, UX v1.1 NUT-FS-20…26): поиск и категории, чекбокс справа у каждой карточки, нажатие на карточку открывает порцию (запись в дневник
  * не создаётся), `Добавить (N)` записывает все выбранные позиции в выбранные приёмы одной транзакцией. Несколько приёмов дублируют позиции и требуют подтверждения `N × M`.
  */
-export function AddFoodScreen({ clientId, localDate, slot, initialFilter = "FOODS", foods, recipes, diary, onCreateFood, onCreateRecipe, onEditFood, onEditRecipe, onDirtyChange, onAdded, onBack }: Readonly<{
+export function AddFoodScreen({ clientId, localDate, slot, initialFilter = "FOODS", foods, recipes, diary, onCreateFood, onScanFood, onCreateRecipe, onEditFood, onEditRecipe, onDirtyChange, onAdded, onBack }: Readonly<{
   clientId: string;
   localDate: string;
   slot: MealSlot;
@@ -169,6 +169,7 @@ export function AddFoodScreen({ clientId, localDate, slot, initialFilter = "FOOD
   recipes: RecipeCatalogPort;
   diary: NutritionDiaryPort;
   onCreateFood: (name: string) => void;
+  onScanFood?: (name: string) => void;
   onCreateRecipe: () => void;
   onEditFood: (foodId: string) => void;
   onEditRecipe: (recipeId: string) => void;
@@ -395,16 +396,18 @@ export function AddFoodScreen({ clientId, localDate, slot, initialFilter = "FOOD
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
-      <ScreenHeader onBack={onBack} right={selectedList.length > 0 ? <View style={styles.topRow}>
-        <AppButton compact variant="ghost" label="Очистить" disabled={busy} onPress={clearSelection} />
+      <ScreenHeader onBack={onBack} right={<View style={styles.topRow}>
+        {onScanFood !== undefined ? <AppIconButton label="Сканировать КБЖУ" testID="nutrition-label-scan" disabled={busy} icon={<Camera size={22} strokeWidth={2} color={colors.textPrimary} />} onPress={() => onScanFood(query.trim())} /> : null}
+        {selectedList.length > 0 ? <>
+        <AppIconButton label="Очистить выбранное" disabled={busy} icon={<Trash2 size={20} color={colors.textPrimary} />} onPress={clearSelection} />
         <AppButton compact label={`✓ (${selectedCount})`} busy={busy} disabled={buildingMeal || Object.values(invalidDrafts).some(Boolean)} onPress={askCommit} accessibilityLabel={`Добавить выбранные позиции: ${selectedCount}, записей: ${plan.total}`} />
-      </View> : undefined}>
+      </> : null}</View>}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Приём пищи: ${slots.length > 1 ? `${slots.length} приёма` : slotLabels[slots[0] ?? slot]}. Выбрать целевой приём пищи`} style={[styles.grow, styles.mealSelector]} onPress={() => setSelectingSlots(true)}>
           <View style={styles.mealTitleRow}>
             <Text numberOfLines={1} style={[styles.title, { color: colors.textPrimary }]}>{slots.length > 1 ? `${slots.length} приёма пищи` : slotLabels[slots[0] ?? slot]}</Text>
             <ChevronDown size={18} color={colors.textPrimary} />
           </View>
-          <Text style={[styles.meta, { color: colors.textSecondary }]}>{localDate}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: colors.textSecondary }]}>{localDate}</Text>
         </Pressable>
       </ScreenHeader>
       <View style={styles.header}>

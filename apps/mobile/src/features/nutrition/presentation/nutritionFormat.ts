@@ -9,13 +9,13 @@ export const metricLabels: Readonly<Record<TargetMetric, string>> = { kcal: "К�
 
 export const unitLabels: Readonly<Record<FoodBasisUnit, string>> = { G: "г", ML: "мл", PIECE: "шт.", PORTION: "порц." };
 
-/** Единицы в десятых → «1 800»; неизвестное — «—» (не ноль). Калории и граммы показываются целыми. */
-export function wholeText(valueX10: number | null): string {
-  if (valueX10 === null) return "—";
-  return String(Math.round(valueX10 / 10)).replace(/\B(?=(\d{3})+(?!\d))/gu, " ");
+/** Нутриенты в сотых → «1 800»; неизвестное — «—» (не ноль). Сводки показывают целые калории и граммы. */
+export function wholeText(valueX100: number | null): string {
+  if (valueX100 === null) return "—";
+  return String(Math.round(valueX100 / 100)).replace(/\B(?=(\d{3})+(?!\d))/gu, " ");
 }
 
-export const kcalText = (nutrients: Nutrients): string => nutrients.kcalX10 === null ? "— ккал" : `${wholeText(nutrients.kcalX10)} ккал`;
+export const kcalText = (nutrients: Nutrients): string => nutrients.kcalX100 === null ? "— ккал" : `${wholeText(nutrients.kcalX100)} ккал`;
 
 /** «на 100 г» — основа продукта; порция — «на 1 порц.». */
 export const basisText = (basis: FoodBasis): string => `на ${formatDecimalX10(basis.amountX10)} ${unitLabels[basis.unit]}`;
@@ -24,7 +24,7 @@ export const basisText = (basis: FoodBasis): string => `на ${formatDecimalX10(
 export const quantityText = (basis: FoodBasis, quantityX10: number): string => `${formatDecimalX10(quantityX10)} ${unitLabels[basis.unit]}`;
 
 export const rangeText = (range: TargetRange | null): string | null =>
-  range === null ? null : range.minX10 === range.maxX10 ? wholeText(range.minX10) : `${wholeText(range.minX10)}–${wholeText(range.maxX10)}`;
+  range === null ? null : range.minX100 === range.maxX100 ? wholeText(range.minX100) : `${wholeText(range.minX100)}–${wholeText(range.maxX100)}`;
 
 const pad = (value: number) => String(value).padStart(2, "0");
 

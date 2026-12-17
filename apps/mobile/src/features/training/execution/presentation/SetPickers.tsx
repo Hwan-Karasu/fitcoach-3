@@ -10,8 +10,8 @@ import { rpeTone, setTypeHints, setTypeLabels, setTypeTone } from "./setFormat.t
 
 const RPE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-const PickerSheet = forwardRef<BottomSheetModal, Readonly<{ title: string; children: ReactNode }>>(function PickerSheet(
-  { title, children }, ref) {
+export const PickerSheet = forwardRef<BottomSheetModal, Readonly<{ title: string; children: ReactNode; scroll?: boolean }>>(function PickerSheet(
+  { title, children, scroll = false }, ref) {
   const { palette } = usePrototypeTheme();
   const colors = palette.tokens;
   const backdrop = useCallback((props: BottomSheetBackdropProps) =>
@@ -31,12 +31,13 @@ const PickerSheet = forwardRef<BottomSheetModal, Readonly<{ title: string; child
   }, [open]);
   return (
     <BottomSheetModal ref={attach} backdropComponent={backdrop} backgroundStyle={{ backgroundColor: colors.canvas }}
+      {...(scroll ? { snapPoints: ["86%"], enableDynamicSizing: false } : {})}
       handleIndicatorStyle={{ backgroundColor: colors.border }}
       onChange={(index) => setOpen(index >= 0)} onDismiss={() => setOpen(false)}>
-      <BottomSheetView style={styles.body}>
+      {scroll ? children : <BottomSheetView style={styles.body}>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
         {children}
-      </BottomSheetView>
+      </BottomSheetView>}
     </BottomSheetModal>
   );
 });

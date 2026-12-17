@@ -102,7 +102,7 @@ export async function runR06PublicationProbe(destination: BackupDestination): Pr
     await prepareProductionDatabase(db); await owners.initialize();
     await owners.clients.create({ displayName: CLIENT });
     const food = await owners.nutrition.foods.create({ name: "R06 SYNTHETIC OATS", brand: null, unit: "G", amountX10: 1000,
-      kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 });
+      kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 });
     await owners.nutrition.recipes.create({ name: RECIPE, servingsX10: 10, cookedMassX10: null,
       ingredients: [{ foodId: food.id, quantityX10: 500 }], details: { prepMinutes: null, cookMinutes: 1, categories: [], steps: ["Synthetic"], photoUri: image.uri } });
     await owners.close();

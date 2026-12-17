@@ -26,7 +26,7 @@ export function WeeklyAveragesCard({ weeks }: Readonly<{ weeks: readonly WeekAve
       </View>
       {weeks.map((week, index) => {
         const range = `${shortDate(week.monday)} — ${shortDate(shiftDate(week.monday, 6))}`;
-        const summary = TARGET_METRICS.map((metric) => `${metricLabels[metric]} ${wholeText(week.metrics[metric].averageX10)} ${unitOf[metric]}`).join(", ");
+        const summary = TARGET_METRICS.map((metric) => `${metricLabels[metric]} ${wholeText(week.metrics[metric].averageX100)} ${unitOf[metric]}`).join(", ");
         return (
           <View key={week.monday} accessible accessibilityLabel={`${range}, дней с едой: ${week.accountedDays}. ${summary}`}
             style={[styles.week, index > 0 ? [styles.weekDivider, { borderTopColor: colors.border }] : null]}>
@@ -40,7 +40,7 @@ export function WeeklyAveragesCard({ weeks }: Readonly<{ weeks: readonly WeekAve
                 return (
                   <View key={metric} style={[styles.tile, { backgroundColor: colors.surfaceRaised }]}>
                     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.tileLabel, { color: macroColors[metric] }]}>{metricLabels[metric]}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.tileValue, { color: colors.textPrimary }]}>{wholeText(item.averageX10)}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.tileValue, { color: colors.textPrimary }]}>{wholeText(item.averageX100)}</Text>
                     <Text style={[styles.tileMeta, { color: colors.textSecondary }]}>{unitOf[metric]}</Text>
                     <Text numberOfLines={1} style={[styles.tileNote, { color: colors.textMuted }]}>
                       {item.daysWithValue < week.accountedDays ? `по ${item.daysWithValue} дн.` : " "}

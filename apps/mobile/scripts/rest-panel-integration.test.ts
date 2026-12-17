@@ -56,6 +56,19 @@ test("REST-DOCK-2 UI: один контроллер, свёрнутый режи
   try {
     await act(async () => { tree = TestRenderer.create(panel()); });
     assert.equal(subscriptions, 1); assert.equal(nativePanelBoundary.listenerCount(), 1);
+    const view = (testID: string) => tree.root.find((node) => String(node.type) === "View" && node.props.testID === testID);
+    const style = (testID: string) => Object.assign({}, ...view(testID).props.style);
+    const measure = (testID: string, height: number) => {
+      view(testID).props.onLayout({ nativeEvent: { layout: { width: 312, height } } });
+    };
+    const assertNaturalLayout = (selected: "expanded" | "collapsed", overlay: "expanded" | "collapsed") => {
+      assert.equal(style("rest-panel-area").height, undefined);
+      assert.equal(style(`rest-panel-${selected}`).position, "relative");
+      assert.equal(style(`rest-panel-${selected}`).opacity, 1);
+      assert.equal(style(`rest-panel-${overlay}`).position, "absolute");
+      assert.equal(style(`rest-panel-${overlay}`).opacity, 0);
+    };
+    assertNaturalLayout("expanded", "collapsed");
     const settledRenders = renders;
     const texts = () => tree.root.findAll((node) => String(node.type) === "Text").map((node) => node.props.children);
     assert.ok(texts().includes("1:00"));
@@ -77,16 +90,34 @@ test("REST-DOCK-2 UI: один контроллер, свёрнутый режи
     const buttons = () => tree.root.findAll((node) => typeof node.type === "string" && String(node.type) === "Pressable");
     const click = async (label: string) => act(async () => { buttons().find((node) => node.props.accessibilityLabel === label)!.props.onPress(); });
     const deadline = service.list()[0]!.endAt;
+    await click("Свернуть таймеры отдыха");
+    assertNaturalLayout("collapsed", "expanded");
+    await click("Развернуть таймеры отдыха");
+
+    await act(async () => {
+      measure("rest-panel-expanded", 130);
+      measure("rest-panel-collapsed", 0);
+      tree.update(panel());
+    });
+    assertNaturalLayout("expanded", "collapsed");
+
     // Высоты слоёв, как их сообщил бы layout: развёрнутый 130 dp, свёрнутый 44 dp, ход панели 86 dp.
     await act(async () => {
-      for (const [testID, height] of [["rest-panel-expanded", 130], ["rest-panel-collapsed", 44]] as const) {
-        tree.root.find((node) => String(node.type) === "View" && node.props.testID === testID).props.onLayout({ nativeEvent: { layout: { width: 312, height } } });
-      }
+      measure("rest-panel-collapsed", 44);
+      tree.update(panel());
     });
+    assert.equal(style("rest-panel-area").height, 142);
+    assert.equal(style("rest-panel-expanded").position, "absolute", "measured layers can animate without affecting layout");
+    await act(async () => {
+      measure("rest-panel-expanded", 0);
+      measure("rest-panel-collapsed", 0);
+      tree.update(panel());
+    });
+    assert.equal(style("rest-panel-area").height, 142, "zero measurements while hidden keep the last usable height");
     // Жест целиком, как у RNGH: начало → движение → конец.
     const swipe = async (translationY: number) => act(async () => {
       const gesture = tree.root.find((node) => typeof node.type === "string" && String(node.type) === "GestureDetector").props.gesture;
-      gesture.begin(); gesture.update({ translationY, velocityY: 0 }); gesture.end({ translationY, velocityY: 0 });
+      gesture.begin(); gesture.update({ translationY, velocityY: 0 }); gesture.end({ translationY, velocityY: 0 }); gesture.finalize({ translationY, velocityY: 0 }, true);
     });
     for (let index = 0; index < 30; index++) {
       await swipe(40);
@@ -110,8 +141,10 @@ test("REST-DOCK-2 UI: один контроллер, свёрнутый режи
     assert.equal(service.list().length, 1);
     await act(async () => { await service.skip(service.list()[0]!.id); });
     assert.equal(tree.root.find((node) => String(node.type) === "Panel").props.hasTimers, false);
+    assert.equal(tree.root.findAllByProps({ testID: "rest-panel-area" }).length, 0, "the last timer releases its native layout slot immediately");
     await act(async () => { await service.start(start); await service.idle(); });
     assert.ok(buttons().some((node) => node.props.accessibilityLabel === "Развернуть таймеры отдыха"), "выбор сохраняется после пустого списка");
+    assert.equal(style("rest-panel-area").height, 56, "restarting after the last timer needs no new layout event to stay visible");
   } finally {
     if (tree) await act(async () => tree.unmount());
     assert.equal(subscriptions, 0); assert.equal(nativePanelBoundary.listenerCount(), 0);

@@ -145,7 +145,7 @@ export function ClientWorkspaceNavigator({ clientId, repository, accounting, mea
   onOpenMeasurements: (clientId: string) => void;
   onClose: () => void;
   onOpenClients: () => void;
-  onOpenExercise?: (exerciseId: string) => void;
+  onOpenExercise?: (clientId: string, exerciseId: string) => void;
 }>) {
   const { palette, clientCards } = usePrototypeTheme();
   const colors = palette.tokens;
@@ -263,7 +263,7 @@ export function ClientWorkspaceNavigator({ clientId, repository, accounting, mea
       <Tabs.Screen name="More" options={{ tabBarLabel: workspaceTabs.More, tabBarAccessibilityLabel: workspaceTabs.More}}>
         {() => <MoreNavigator client={client} questionnaire={questionnaire} onClose={onClose} onOpenClients={onOpenClients} onOpenEdit={() => onOpenEdit(client.id)}
           history={trainingHistory} bodyweight={clientBodyweight} exerciseLookup={exerciseLookup}
-          onOpenExercise={(exerciseId) => onOpenExercise?.(exerciseId)} onOpenWorkout={onOpenWorkout} />}
+          onOpenExercise={(exerciseId) => onOpenExercise?.(client.id, exerciseId)} onOpenWorkout={onOpenWorkout} />}
       </Tabs.Screen>
     </Tabs.Navigator></ScreenToneProvider></TabBarSlotsProvider></ClientDayProvider>
     </View>

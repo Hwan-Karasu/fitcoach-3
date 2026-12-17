@@ -81,7 +81,7 @@ export function NutritionStatsScreen({ clientId, measurements, onOpenJournal, in
                 {stats.changeX100 === null ? null : <Text style={[styles.change, { color: colors.textSecondary }]}>{`${signed(stats.changeX100)} ${unit} за период`}</Text>}
               </View>
               {line.length === 0 ? <Text style={[styles.meta, { color: colors.textSecondary }]}>Нет определённых значений за период.</Text>
-                : <LineChart points={line} format={(value) => String(Math.round(value * 10) / 10)} formatValue={(value) => `${String(Math.round(value * 10) / 10).replace(".", ",")} ${unit}`}
+                : <LineChart key={`${type}:${period}`} points={line} format={(value) => String(Math.round(value * 10) / 10)} formatValue={(value) => `${String(Math.round(value * 10) / 10).replace(".", ",")} ${unit}`}
                   title={label} accessibilityLabel={`${label}: динамика по известным значениям`} />}
               <View style={styles.tiles}>
                 <Tile label="Начало" value={stats.startX100 === null ? "—" : `${decimal(stats.startX100)} ${unit}`} />

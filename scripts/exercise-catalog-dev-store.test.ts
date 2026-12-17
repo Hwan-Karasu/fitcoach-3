@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { DevExerciseCatalogRepository } from "../apps/mobile/src/features/exercises/data/DevExerciseCatalogRepository.ts";
+import { DEV_EXERCISES_LEDGER, DevExerciseCatalogRepository } from "../apps/mobile/src/features/exercises/data/DevExerciseCatalogRepository.ts";
+import { exercisesBaseline } from "../apps/mobile/src/features/exercises/data/ExercisesBaseline.generated.ts";
 import type { ExerciseDefinition, SystemCatalog } from "../apps/mobile/src/features/exercises/domain/ExerciseModel.ts";
 import { EMPTY_OVERLAY, filterCatalog, filterOptionCounts, matchesQuery, NO_FILTERS, normalizeAliases, sortCatalog, validateCustom } from
   "../apps/mobile/src/features/exercises/domain/ExerciseRules.ts";
 import { SharedSqliteDatabase } from "../apps/mobile/src/shared/db/SharedSqliteDatabase.ts";
+import { runMigrations } from "../apps/mobile/src/shared/db/MigrationRunner.ts";
 import { nodeSqlitePort } from "./support/node-sqlite-port.ts";
 
 const WS = "synthetic-workspace-a";
@@ -34,6 +36,39 @@ async function store() {
 }
 
 const message = (code: string) => (error: unknown) => error instanceof Error && error.message.includes(code);
+
+test("WORKOUT-CUSTOM-SIDES: обновление каталога v1 сохраняет упражнения, Л/П читается после повторной инициализации и в архиве", async () => {
+  const db = new DatabaseSync(":memory:");
+  const database = new SharedSqliteDatabase(async () => nodeSqlitePort(db));
+  const lease = await database.acquire();
+  const repository = new DevExerciseCatalogRepository(database, WS, CATALOG);
+  try {
+    await runMigrations(lease.writer, exercisesBaseline, DEV_EXERCISES_LEDGER);
+    db.prepare(`INSERT INTO custom_exercises (id, workspace_id, name, body_part, tracking_profile, revision, created_at, updated_at)
+      VALUES ('usr:existing', ?, 'Synthetic existing', 'chest', 'LOAD_REPS', 7, 'before', 'before')`).run(WS);
+    await repository.initialize();
+    const existing = (await repository.get("usr:existing"))!.definition;
+    assert.equal(existing.unilateral, false);
+    assert.equal(await repository.revisionOf(existing.id), 7);
+    assert.equal(existing.name, "Synthetic existing");
+    assert.deepEqual(db.prepare(`SELECT version FROM ${DEV_EXERCISES_LEDGER} ORDER BY version`).all().map((row) => row.version), [1, 2]);
+    const input = { name: "Synthetic sided", bodyPart: "chest" as const, equipment: null, trackingProfile: "LOAD_REPS" as const };
+    assert.equal(validateCustom(input).unilateral, false);
+    const ordinary = await repository.createCustom(input);
+    assert.equal(ordinary.unilateral, false);
+    const sided = await repository.createCustom({ ...input, unilateral: true });
+    assert.equal(sided.unilateral, true);
+    assert.throws(() => db.prepare("UPDATE custom_exercises SET unilateral = 2 WHERE id = ?").run(sided.id), /CHECK/);
+    assert.throws(() => db.prepare("UPDATE custom_exercises SET unilateral = NULL WHERE id = ?").run(sided.id), /NOT NULL/);
+    await repository.close();
+    await repository.initialize();
+    assert.equal((await repository.get(sided.id))!.definition.unilateral, true);
+    assert.equal((await repository.list()).find((entry) => entry.definition.id === sided.id)!.definition.unilateral, true);
+    await repository.archiveCustom(sided.id);
+    assert.equal((await repository.listArchived())[0]!.definition.unilateral, true);
+    assert.equal(await repository.get(sided.id), null);
+  } finally { await repository.close(); await database.release(); }
+});
 
 test("X01 поиск: русское и английское название, «ё», синонимы; фильтры и режимы", async () => {
   const { repository } = await store();

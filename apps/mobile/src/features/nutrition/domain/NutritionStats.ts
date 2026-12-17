@@ -9,7 +9,7 @@ export interface NutritionDayPoint {
   /** П15=B: день с учётом — есть хотя бы одна пищевая запись; вода и пустой день сюда не входят (§49.22.1). */
   readonly accounted: boolean;
   /** Сумма внесённого; `null` — день не учтён или показатель неизвестен (не ноль). */
-  readonly valuesX10: Readonly<Record<TargetMetric, number | null>>;
+  readonly valuesX100: Readonly<Record<TargetMetric, number | null>>;
   readonly verdicts: Readonly<Record<TargetMetric, RangeVerdict>>;
   readonly targetSource: "EXCEPTION" | "SCHEDULE" | "NONE";
   /** Коридор дня по показателям — для линии цели на графике. */
@@ -17,8 +17,8 @@ export interface NutritionDayPoint {
 }
 
 export interface MetricStats {
-  /** Среднее по учтённым дням с известным значением показателя, десятые доли; `null` — таких дней нет. */
-  readonly averageX10: number | null;
+  /** Среднее по учтённым дням с известным значением показателя, сотые доли; `null` — таких дней нет. */
+  readonly averageX100: number | null;
   /** Знаменатель среднего. */
   readonly daysWithValue: number;
   readonly below: number;
@@ -97,26 +97,26 @@ export function computeNutritionStats(input: NutritionStatsInput): NutritionStat
     const isAccounted = accounted.has(localDate);
     const verdicts = isAccounted ? assessDay(summary, target)
       : { kcal: "UNKNOWN", protein: "UNKNOWN", fat: "UNKNOWN", carbs: "UNKNOWN" } as const;
-    const valuesX10 = Object.fromEntries(TARGET_METRICS.map((metric) => [metric, isAccounted ? summary.totals[NUTRIENT_OF[metric]] : null])) as Record<TargetMetric, number | null>;
+    const valuesX100 = Object.fromEntries(TARGET_METRICS.map((metric) => [metric, isAccounted ? summary.totals[NUTRIENT_OF[metric]] : null])) as Record<TargetMetric, number | null>;
     const ranges = Object.fromEntries(TARGET_METRICS.map((metric) => [metric, target.source === "NONE" ? null : target.corridors[metric]])) as Record<TargetMetric, TargetRange | null>;
-    return { localDate, accounted: isAccounted, valuesX10, verdicts, targetSource: target.source, ranges };
+    return { localDate, accounted: isAccounted, valuesX100, verdicts, targetSource: target.source, ranges };
   });
   const metrics = Object.fromEntries(TARGET_METRICS.map((metric) => {
-    const values = days.flatMap((day) => day.valuesX10[metric] === null ? [] : [day.valuesX10[metric] as number]);
+    const values = days.flatMap((day) => day.valuesX100[metric] === null ? [] : [day.valuesX100[metric] as number]);
     const verdicts = days.map((day) => day.verdicts[metric]);
     const count = (verdict: RangeVerdict) => verdicts.filter((item) => item === verdict).length;
     const [below, inRange, above] = [count("BELOW"), count("IN"), count("ABOVE")];
     const compared = below + inRange + above;
-    return [metric, { averageX10: values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length),
+    return [metric, { averageX100: values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length),
       daysWithValue: values.length, below, inRange, above, compared, hitPercentX10: compared === 0 ? null : Math.round((inRange * 1000) / compared) } satisfies MetricStats];
   })) as Record<TargetMetric, MetricStats>;
   const periodDays = Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86400000) + 1;
   return { from: input.from, to: input.to, periodDays, accountedDays: accounted.size, metrics, days };
 }
 
-/** Средняя цель по показателю за период: середина коридора, усреднённая по учтённым дням с целью. Нет целей — `null`. Десятые доли. */
-export function averageTargetX10(days: readonly NutritionDayPoint[], metric: TargetMetric): number | null {
-  const middles = days.flatMap((day) => day.accounted && day.ranges[metric] !== null ? [(day.ranges[metric]!.minX10 + day.ranges[metric]!.maxX10) / 2] : []);
+/** Средняя цель по показателю за период: середина коридора, усреднённая по учтённым дням с целью. Нет целей — `null`. Сотые доли. */
+export function averageTargetX100(days: readonly NutritionDayPoint[], metric: TargetMetric): number | null {
+  const middles = days.flatMap((day) => day.accounted && day.ranges[metric] !== null ? [(day.ranges[metric]!.minX100 + day.ranges[metric]!.maxX100) / 2] : []);
   return middles.length === 0 ? null : Math.round(middles.reduce((sum, value) => sum + value, 0) / middles.length);
 }
 
@@ -125,8 +125,8 @@ export interface WeekAverages {
   readonly monday: string;
   /** Учтённых дней недели (с пищевой записью). */
   readonly accountedDays: number;
-  /** Среднее по учтённым дням с известным значением (десятые доли), `null` — таких дней нет; знаменатель — `daysWithValue`. */
-  readonly metrics: Readonly<Record<TargetMetric, Readonly<{ averageX10: number | null; daysWithValue: number }>>>;
+  /** Среднее по учтённым дням с известным значением (сотые доли), `null` — таких дней нет; знаменатель — `daysWithValue`. */
+  readonly metrics: Readonly<Record<TargetMetric, Readonly<{ averageX100: number | null; daysWithValue: number }>>>;
 }
 
 /** Недельные средние по дням периода: недели с понедельника, новые сверху; только учтённые дни, неизвестное значение не заменяется нулём. */
@@ -145,8 +145,8 @@ export function weeklyAverages(days: readonly NutritionDayPoint[]): readonly Wee
     monday,
     accountedDays: points.length,
     metrics: Object.fromEntries(TARGET_METRICS.map((metric) => {
-      const values = points.flatMap((day) => day.valuesX10[metric] === null ? [] : [day.valuesX10[metric]!]);
-      return [metric, { averageX10: values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length), daysWithValue: values.length }];
+      const values = points.flatMap((day) => day.valuesX100[metric] === null ? [] : [day.valuesX100[metric]!]);
+      return [metric, { averageX100: values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length), daysWithValue: values.length }];
     })) as WeekAverages["metrics"],
   }));
 }

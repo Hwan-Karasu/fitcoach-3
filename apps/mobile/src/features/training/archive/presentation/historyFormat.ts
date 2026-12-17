@@ -25,7 +25,7 @@ export function sidesRpeText(fact: SetFact): string | null {
   return `RPE Л ${side(fact.sides.left.rpe)} · П ${side(fact.sides.right.rpe)}`;
 }
 export function factText(fact: SetFact): string {
-  if (fact.sides !== null) return `Л ${valuesText(fact.sides.left.values)} · П ${valuesText(fact.sides.right.values)}`;
+  if (fact.sides !== null) return `Л ${[fact.sides.left.values, ...(fact.sides.left.drops ?? [])].map(valuesText).join(" → ")} · П ${[fact.sides.right.values, ...(fact.sides.right.drops ?? [])].map(valuesText).join(" → ")}`;
   return [fact.values, ...fact.drops].map(valuesText).join(" → ");
 }
 

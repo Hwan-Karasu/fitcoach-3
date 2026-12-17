@@ -1,3 +1,5 @@
+import { canonicalJson } from "../../../shared/training-transfer/CanonicalJson.ts";
+import type { PortionRounding } from "../domain/NutrientPrecision.ts";
 import { runMigrations } from "../../../shared/db/MigrationRunner.ts";
 import { SharedSqliteDatabase } from "../../../shared/db/SharedSqliteDatabase.ts";
 import { UUID_V4_SQL } from "../../../shared/db/SqlIds.ts";
@@ -28,10 +30,10 @@ interface EntryRow {
   readonly brand: string | null;
   readonly unit: FoodBasisUnit;
   readonly amountX10: number;
-  readonly kcalX10: number | null;
-  readonly proteinX10: number | null;
-  readonly fatX10: number | null;
-  readonly carbsX10: number | null;
+  readonly kcalX100: number | null;
+  readonly proteinX100: number | null;
+  readonly fatX100: number | null;
+  readonly carbsX100: number | null;
   readonly quantityX10: number;
   readonly ingredientsJson: string;
   readonly overrideBase: number | null;
@@ -39,25 +41,26 @@ interface EntryRow {
   readonly overrideProtein: number | null;
   readonly overrideFat: number | null;
   readonly overrideCarbs: number | null;
+  readonly rounding: PortionRounding;
   readonly revision: number;
 }
 
 const columns = `id, client_id AS clientId, local_date AS localDate, slot, position, source_kind AS sourceKind, source_id AS sourceId, name, brand,
-  basis_unit AS unit, basis_amount_x10 AS amountX10, per_kcal_x10 AS kcalX10, per_protein_x10 AS proteinX10, per_fat_x10 AS fatX10,
-  per_carbs_x10 AS carbsX10, quantity_x10 AS quantityX10, ingredients_json AS ingredientsJson, override_base_quantity_x10 AS overrideBase,
-  override_kcal_x10 AS overrideKcal, override_protein_x10 AS overrideProtein, override_fat_x10 AS overrideFat, override_carbs_x10 AS overrideCarbs, revision`;
+  basis_unit AS unit, basis_amount_x10 AS amountX10, per_kcal_x100 AS kcalX100, per_protein_x100 AS proteinX100, per_fat_x100 AS fatX100,
+  per_carbs_x100 AS carbsX100, quantity_x10 AS quantityX10, ingredients_json AS ingredientsJson, override_base_quantity_x10 AS overrideBase,
+  override_kcal_x100 AS overrideKcal, override_protein_x100 AS overrideProtein, override_fat_x100 AS overrideFat, override_carbs_x100 AS overrideCarbs, portion_rounding AS rounding, revision`;
 
-type NarrowRow = Pick<EntryRow, "localDate" | "slot" | "unit" | "amountX10" | "kcalX10" | "proteinX10" | "fatX10" | "carbsX10" | "quantityX10" | "overrideBase" | "overrideKcal"
-  | "overrideProtein" | "overrideFat" | "overrideCarbs">;
+type NarrowRow = Pick<EntryRow, "localDate" | "slot" | "unit" | "amountX10" | "kcalX100" | "proteinX100" | "fatX100" | "carbsX100" | "quantityX10" | "overrideBase" | "overrideKcal"
+  | "overrideProtein" | "overrideFat" | "overrideCarbs" | "rounding">;
 
 /** Единственный расчёт «съедено» записи: по значениям на основу и количеству, с ручной правкой — для полного и узкого чтения. */
 function eatenOf(row: NarrowRow) {
-  const perBasis = { kcalX10: row.kcalX10, proteinX10: row.proteinX10, fatX10: row.fatX10, carbsX10: row.carbsX10 };
+  const perBasis = { kcalX100: row.kcalX100, proteinX100: row.proteinX100, fatX100: row.fatX100, carbsX100: row.carbsX100 };
   const basis = { unit: row.unit, amountX10: row.amountX10 };
-  const catalogEaten = scaleNutrients({ ...basis, ...perBasis }, row.quantityX10);
+  const catalogEaten = scaleNutrients({ ...basis, ...perBasis }, row.quantityX10, row.rounding);
   const override = row.overrideBase === null ? null
-    : { baseQuantityX10: row.overrideBase, values: { kcalX10: row.overrideKcal, proteinX10: row.overrideProtein, fatX10: row.overrideFat, carbsX10: row.overrideCarbs } };
-  return { perBasis, basis, catalogEaten, override, eaten: effectiveNutrients(catalogEaten, override, row.quantityX10) };
+    : { baseQuantityX10: row.overrideBase, values: { kcalX100: row.overrideKcal, proteinX100: row.overrideProtein, fatX100: row.overrideFat, carbsX100: row.overrideCarbs } };
+  return { perBasis, basis, catalogEaten, override, eaten: effectiveNutrients(catalogEaten, override, row.quantityX10, row.rounding) };
 }
 
 /** Invalid persisted rows are skipped with a UI signal; the rest of the day remains readable. `[]` needs no parsing. */
@@ -82,7 +85,7 @@ function toEntry(row: EntryRow): DiaryEntry | null {
   const { perBasis, basis, catalogEaten, override, eaten } = eatenOf(row);
   // Состав есть только у рецептов: для продуктов `[]` не разбирается.
   const snapshot: FoodSnapshot = { source: { kind: row.sourceKind, id: row.sourceId }, name: row.name, brand: row.brand, basis, perBasis,
-    quantityX10: row.quantityX10, eaten,
+    quantityX10: row.quantityX10, rounding: row.rounding, eaten,
     ingredients };
   return { id: row.id, clientId: row.clientId, localDate: row.localDate, slot: row.slot, position: row.position, snapshot, override, catalogEaten, revision: row.revision };
 }
@@ -272,9 +275,9 @@ export class DevNutritionDiaryRepository implements NutritionDiaryPort {
   async listEatenEntries(clientId: string, fromDate: string, toDate: string): Promise<readonly EatenEntry[]> {
     assertDate(fromDate);
     assertDate(toDate);
-    const rows = await this.ready().connection.all<NarrowRow & { ingredientsJson: string }>(`SELECT ingredients_json AS ingredientsJson, local_date AS localDate, slot, basis_unit AS unit, basis_amount_x10 AS amountX10, per_kcal_x10 AS kcalX10,
-        per_protein_x10 AS proteinX10, per_fat_x10 AS fatX10, per_carbs_x10 AS carbsX10, quantity_x10 AS quantityX10, override_base_quantity_x10 AS overrideBase,
-        override_kcal_x10 AS overrideKcal, override_protein_x10 AS overrideProtein, override_fat_x10 AS overrideFat, override_carbs_x10 AS overrideCarbs
+    const rows = await this.ready().connection.all<NarrowRow & { ingredientsJson: string }>(`SELECT ingredients_json AS ingredientsJson, local_date AS localDate, slot, basis_unit AS unit, basis_amount_x10 AS amountX10, per_kcal_x100 AS kcalX100,
+        per_protein_x100 AS proteinX100, per_fat_x100 AS fatX100, per_carbs_x100 AS carbsX100, quantity_x10 AS quantityX10, override_base_quantity_x10 AS overrideBase,
+        override_kcal_x100 AS overrideKcal, override_protein_x100 AS overrideProtein, override_fat_x100 AS overrideFat, override_carbs_x100 AS overrideCarbs
       FROM food_diary_entries WHERE workspace_id = ? AND client_id = ? AND local_date BETWEEN ? AND ?`, [this.workspaceId, clientId, fromDate, toDate]);
     return rows.flatMap((row) => parseIngredients(row.ingredientsJson) === null ? []
       : [{ localDate: row.localDate, slot: row.slot, snapshot: { eaten: eatenOf(row).eaten } }]);
@@ -303,7 +306,7 @@ export class DevNutritionDiaryRepository implements NutritionDiaryPort {
         const receipt = await tx.first<{ payload: string; result: string }>(`SELECT payload_json AS payload, result_json AS result FROM nutrition_batch_commands
           WHERE workspace_id = ? AND client_id = ? AND command_id = ?`, [this.workspaceId, clientId, commandId]);
         if (receipt !== null) {
-          if (receipt.payload !== payload) throw new Error("DIARY_COMMAND_REUSED");
+          if (canonicalJson(JSON.parse(receipt.payload)) !== canonicalJson(JSON.parse(payload))) throw new Error("DIARY_COMMAND_REUSED");
           replay = true;
           // Повтор возвращает текущие версии созданных записей; изменённые и удалённые после команды не подменяются сохранённой копией.
           const ids = readReceiptIds(receipt.result);
@@ -343,13 +346,13 @@ export class DevNutritionDiaryRepository implements NutritionDiaryPort {
         WHERE workspace_id = ? AND client_id = ? AND local_date = ? AND slot = ?`, [this.workspaceId, clientId, input.localDate, input.slot]);
       const stamp = now.toISOString();
       await tx.run(`INSERT INTO food_diary_entries (id, workspace_id, client_id, local_date, slot, position, source_kind, source_id, name, brand,
-          basis_unit, basis_amount_x10, per_kcal_x10, per_protein_x10, per_fat_x10, per_carbs_x10, quantity_x10, ingredients_json, revision,
-          override_base_quantity_x10, override_kcal_x10, override_protein_x10, override_fat_x10, override_carbs_x10, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+          basis_unit, basis_amount_x10, per_kcal_x100, per_protein_x100, per_fat_x100, per_carbs_x100, quantity_x10, ingredients_json, revision,
+          override_base_quantity_x10, override_kcal_x100, override_protein_x100, override_fat_x100, override_carbs_x100, portion_rounding, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, this.workspaceId, clientId, input.localDate, input.slot, (last?.position ?? -1) + 1, snapshot.source.kind, snapshot.source.id,
-        snapshot.name, snapshot.brand, snapshot.basis.unit, snapshot.basis.amountX10, snapshot.perBasis.kcalX10, snapshot.perBasis.proteinX10,
-        snapshot.perBasis.fatX10, snapshot.perBasis.carbsX10, snapshot.quantityX10, JSON.stringify(snapshot.ingredients),
-        override?.baseQuantityX10 ?? null, override?.values.kcalX10 ?? null, override?.values.proteinX10 ?? null, override?.values.fatX10 ?? null, override?.values.carbsX10 ?? null, stamp, stamp]);
+        snapshot.name, snapshot.brand, snapshot.basis.unit, snapshot.basis.amountX10, snapshot.perBasis.kcalX100, snapshot.perBasis.proteinX100,
+        snapshot.perBasis.fatX100, snapshot.perBasis.carbsX100, snapshot.quantityX10, JSON.stringify(snapshot.ingredients),
+        override?.baseQuantityX10 ?? null, override?.values.kcalX100 ?? null, override?.values.proteinX100 ?? null, override?.values.fatX100 ?? null, override?.values.carbsX100 ?? null, snapshot.rounding ?? "HUNDREDTHS", stamp, stamp]);
       return byId(tx, this.workspaceId, clientId, id);
     }
   }
@@ -372,11 +375,11 @@ export class DevNutritionDiaryRepository implements NutritionDiaryPort {
       const override = input.override === "CLEAR" ? null : input.override === null ? current.override ?? null
         : { baseQuantityX10: input.quantityX10, values: input.override };
       const result = await tx.run(`UPDATE food_diary_entries SET quantity_x10 = ?, slot = ?, position = ?,
-        override_base_quantity_x10 = ?, override_kcal_x10 = ?, override_protein_x10 = ?, override_fat_x10 = ?, override_carbs_x10 = ?,
-        revision = revision + 1, updated_at = ? WHERE workspace_id = ? AND client_id = ? AND id = ? AND revision = ?`,
-      [input.quantityX10, input.slot, position, override?.baseQuantityX10 ?? null, override?.values.kcalX10 ?? null,
-        override?.values.proteinX10 ?? null, override?.values.fatX10 ?? null, override?.values.carbsX10 ?? null,
-        now.toISOString(), this.workspaceId, clientId, id, expectedRevision]);
+        override_base_quantity_x10 = ?, override_kcal_x100 = ?, override_protein_x100 = ?, override_fat_x100 = ?, override_carbs_x100 = ?,
+        portion_rounding = ?, revision = revision + 1, updated_at = ? WHERE workspace_id = ? AND client_id = ? AND id = ? AND revision = ?`,
+      [input.quantityX10, input.slot, position, override?.baseQuantityX10 ?? null, override?.values.kcalX100 ?? null,
+        override?.values.proteinX100 ?? null, override?.values.fatX100 ?? null, override?.values.carbsX100 ?? null,
+        input.quantityX10 !== current.snapshot.quantityX10 || input.override !== null ? "HUNDREDTHS" : current.snapshot.rounding ?? "HUNDREDTHS", now.toISOString(), this.workspaceId, clientId, id, expectedRevision]);
       if (result.changes !== 1) throw new Error("DIARY_STALE");
       const edited = await byId(tx, this.workspaceId, clientId, id);
       // Копии — в той же транзакции: сбой любой вставки откатывает и правку самой записи.
@@ -442,13 +445,13 @@ export class DevNutritionDiaryRepository implements NutritionDiaryPort {
         const position = next.get(slot)!;
         next.set(slot, position + 1);
         await tx.run(`INSERT INTO food_diary_entries (id, workspace_id, client_id, local_date, slot, position, source_kind, source_id, name, brand,
-            basis_unit, basis_amount_x10, per_kcal_x10, per_protein_x10, per_fat_x10, per_carbs_x10, quantity_x10, ingredients_json,
-            override_base_quantity_x10, override_kcal_x10, override_protein_x10, override_fat_x10, override_carbs_x10, revision,
-            created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+            basis_unit, basis_amount_x10, per_kcal_x100, per_protein_x100, per_fat_x100, per_carbs_x100, quantity_x10, ingredients_json,
+            override_base_quantity_x10, override_kcal_x100, override_protein_x100, override_fat_x100, override_carbs_x100, revision,
+            portion_rounding, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
         [id, this.workspaceId, clientId, request.toDate, slot, position, snapshot.source.kind, snapshot.source.id, snapshot.name, snapshot.brand,
-          snapshot.basis.unit, snapshot.basis.amountX10, snapshot.perBasis.kcalX10, snapshot.perBasis.proteinX10, snapshot.perBasis.fatX10,
-          snapshot.perBasis.carbsX10, snapshot.quantityX10, JSON.stringify(snapshot.ingredients), entry.override?.baseQuantityX10 ?? null, entry.override?.values.kcalX10 ?? null,
-          entry.override?.values.proteinX10 ?? null, entry.override?.values.fatX10 ?? null, entry.override?.values.carbsX10 ?? null, stamp, stamp]);
+          snapshot.basis.unit, snapshot.basis.amountX10, snapshot.perBasis.kcalX100, snapshot.perBasis.proteinX100, snapshot.perBasis.fatX100,
+          snapshot.perBasis.carbsX100, snapshot.quantityX10, JSON.stringify(snapshot.ingredients), entry.override?.baseQuantityX10 ?? null, entry.override?.values.kcalX100 ?? null,
+          entry.override?.values.proteinX100 ?? null, entry.override?.values.fatX100 ?? null, entry.override?.values.carbsX100 ?? null, snapshot.rounding ?? "HUNDREDTHS", stamp, stamp]);
         copied += 1;
       }
       return { copied, replaced };

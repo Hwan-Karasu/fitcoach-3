@@ -116,8 +116,16 @@ export function compileWholeWorkbook(session: WorkbookReviewSession): Readonly<{
     const settled = settleImportedSessions(original.weeks, value.sessions);
     for (const s of settled.sessions) sessions.push({ ...s, id: rowId(s.weekIndex, "session", s.id), programId,
       plannedWorkoutId: rowId(s.weekIndex, "workout", s.plannedWorkoutId),
-      facts: s.facts.map((f) => ({ ...f, id: rowId(s.weekIndex, "fact", f.id), plannedSetId: rowId(s.weekIndex, "set", f.plannedSetId),
-        plannedExerciseId: rowId(s.weekIndex, "exercise", f.plannedExerciseId) })),
+      facts: s.facts.map((f) => {
+        const context = f.historyContext;
+        const week = original.weeks.find((item) => item.index === s.weekIndex);
+        return { ...f, id: rowId(s.weekIndex, "fact", f.id), plannedSetId: rowId(s.weekIndex, "set", f.plannedSetId),
+          plannedExerciseId: rowId(s.weekIndex, "exercise", f.plannedExerciseId),
+          ...(context === undefined ? {} : { historyContext: { ...context,
+            weekId: rowId(s.weekIndex, "week", context.weekId.startsWith("simple:") ? week?.id ?? context.weekId : context.weekId),
+            workoutLineage: rowId(0, "workout-lineage", context.workoutLineage),
+            exerciseLineage: rowId(0, "exercise-lineage", context.exerciseLineage) } }) };
+      }),
       notes: s.notes.map((n) => ({ ...n, plannedExerciseId: rowId(s.weekIndex, "exercise", n.plannedExerciseId) })) });
     for (const { weekIndex, workoutId } of settled.bare) {
       sessions.push({ id: rowId(weekIndex, "empty-session", workoutId), programId, weekIndex,

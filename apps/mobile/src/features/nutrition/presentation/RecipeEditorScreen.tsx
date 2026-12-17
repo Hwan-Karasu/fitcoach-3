@@ -21,10 +21,10 @@ function BasisLine({ title, nutrients }: Readonly<{ title: string; nutrients: Nu
   const { palette } = usePrototypeTheme();
   const colors = palette.tokens;
   return (
-    <View accessible accessibilityLabel={`${title}: ${metricLabels.kcal} ${wholeText(nutrients.kcalX10)}, ${metricLabels.protein} ${wholeText(nutrients.proteinX10)}, ${metricLabels.fat} ${wholeText(nutrients.fatX10)}, ${metricLabels.carbs} ${wholeText(nutrients.carbsX10)}`}>
+    <View accessible accessibilityLabel={`${title}: ${metricLabels.kcal} ${wholeText(nutrients.kcalX100)}, ${metricLabels.protein} ${wholeText(nutrients.proteinX100)}, ${metricLabels.fat} ${wholeText(nutrients.fatX100)}, ${metricLabels.carbs} ${wholeText(nutrients.carbsX100)}`}>
       <Text style={[styles.label, { color: colors.textPrimary }]}>{title}</Text>
       <Text style={[styles.meta, { color: colors.textSecondary }]}>
-        {`${wholeText(nutrients.kcalX10)} ккал · Б ${wholeText(nutrients.proteinX10)} · Ж ${wholeText(nutrients.fatX10)} · У ${wholeText(nutrients.carbsX10)}`}</Text>
+        {`${wholeText(nutrients.kcalX100)} ккал · Б ${wholeText(nutrients.proteinX100)} · Ж ${wholeText(nutrients.fatX100)} · У ${wholeText(nutrients.carbsX100)}`}</Text>
     </View>
   );
 }

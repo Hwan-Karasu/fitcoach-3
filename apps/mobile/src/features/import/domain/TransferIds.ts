@@ -22,7 +22,13 @@ function rewrite(value: TrainingTransfer, clientId: string, r: Rewrite): Trainin
       mesocycles: p.mesocycles.map((c) => ({ ...c, id: id(c.id), lineageId: id(c.lineageId),
         weeks: c.weeks.map((w) => ({ ...w, id: id(w.id), workouts: workouts(w.workouts) })) })) })),
     sessions: value.sessions.map((s) => ({ ...s, id: id(s.id), programId: id(s.programId), plannedWorkoutId: id(s.plannedWorkoutId),
-      facts: s.facts.map((f) => ({ ...f, id: id(f.id), plannedSetId: id(f.plannedSetId), plannedExerciseId: id(f.plannedExerciseId), exerciseId: exercise(f.exerciseId) })),
+      facts: s.facts.map((f) => {
+        const context = f.historyContext;
+        return { ...f, id: id(f.id), plannedSetId: id(f.plannedSetId), plannedExerciseId: id(f.plannedExerciseId), exerciseId: exercise(f.exerciseId),
+          ...(context === undefined ? {} : { historyContext: { ...context,
+            weekId: context.weekId.startsWith("simple:") ? context.weekId : id(context.weekId),
+            workoutLineage: id(context.workoutLineage), exerciseLineage: id(context.exerciseLineage) } }) };
+      }),
       notes: s.notes.map((n) => ({ ...n, plannedExerciseId: id(n.plannedExerciseId) })) })) };
 }
 

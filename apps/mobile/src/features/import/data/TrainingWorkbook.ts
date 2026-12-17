@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { appendMatrixSheets, applyMatrixEdits } from "./MatrixWorkbook.ts";
 import { appendTransferIssues, readTransferIssues, applyIssueCorrections } from "./TransferIssues.ts";
 import type { TrainingTransfer, TransferProgram, TransferWorkout, TransferExercise, TransferSet, TransferCycle, TransferWeek, TransferSession, TransferFact } from "../../../shared/training-transfer/TrainingTransfer.ts";
+import { isHistorySetContext, PROGRAM_HISTORY_MODES } from "../../../shared/training-transfer/TrainingHistory.ts";
 
 type Row = Record<string, string | number | boolean | null>;
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -47,7 +48,10 @@ export function writeTrainingWorkbook(value: TrainingTransfer): Uint8Array {
   }
   for (const { facts, notes, origin, ...session } of value.sessions) {
     push("Занятия", { ...session, origin: origin ? JSON.stringify(origin) : null });
-    for (const { values, drops, sides, ...fact } of facts) push("Фактические подходы", { ...fact, ...values, parent: session.id, drops: JSON.stringify(drops), sides: sides ? JSON.stringify(sides) : null });
+    for (const { values, drops, sides, historyContext, ...fact } of facts) push("Фактические подходы", {
+      ...fact, ...values, parent: session.id, drops: JSON.stringify(drops), sides: sides ? JSON.stringify(sides) : null,
+      historyContext: historyContext === undefined ? null : JSON.stringify(historyContext),
+    });
     for (const note of notes) push("Заметки", { ...note, parent: session.id });
   }
   rows["Справочник"] = value.exercises.map((e) => ({ ...e }));
@@ -152,6 +156,7 @@ export function readTrainingWorkbook(book: XLSX.WorkBook): TrainingTransfer {
     const id = text("Программы", p, "id"); const kind = choice("Программы", p, "kind", ["SIMPLE", "PERIODIZED"]);
     const weeks = kind === "SIMPLE" ? number("Программы", p, "weeks", 1, 52)! : 0;
     return { id, kind, title: text("Программы", p, "title"), archivedAt: instant("Программы", p, "archivedAt"), createdAt: instant("Программы", p, "createdAt") ?? error("Программы", p, "createdAt", "не задано время создания"),
+      ...(p.historyMode == null ? {} : { historyMode: choice("Программы", p, "historyMode", PROGRAM_HISTORY_MODES) }),
       simple: kind === "SIMPLE" ? { weeks, workouts: workouts(id, "BASE", "") } : null,
       simpleWeeks: Array.from({ length: weeks }, (_, i) => ({ index: i + 1, workouts: workouts(id, "OVERRIDE", String(i + 1)) })).filter((w) => w.workouts.length > 0),
       mesocycles: children("Мезоциклы", id, "programId").map((c): TransferCycle => ({ id: text("Мезоциклы", c, "id"), lineageId: text("Мезоциклы", c, "lineageId"), title: text("Мезоциклы", c, "title"),
@@ -166,7 +171,10 @@ export function readTrainingWorkbook(book: XLSX.WorkBook): TrainingTransfer {
     facts: children("Фактические подходы", text("Занятия", s, "id")).map((f): TransferFact => {
       const name = "Фактические подходы";
       const complex = parseFactDetails(String(f.drops ?? "[]"), f.sides == null ? null : String(f.sides));
+      const context: unknown = f.historyContext == null ? null : JSON.parse(String(f.historyContext));
+      if (context !== null && !isHistorySetContext(context)) error(name, f, "historyContext", "неверный контекст истории");
       return { id: text(name, f, "id"), plannedSetId: text(name, f, "plannedSetId"), plannedExerciseId: text(name, f, "plannedExerciseId"), exerciseId: text(name, f, "exerciseId"), position: number(name, f, "position", 0, 999)!,
+        ...(isHistorySetContext(context) ? { historyContext: context } : {}),
         setType: choice(name, f, "setType", ["NORMAL", "WARMUP", "FAILURE", "DROP"]), values: values(name, f), ...complex, rpe: number(name, f, "rpe", 1, 10, true),
         confirmed: bool(name, f, "confirmed"), extra: bool(name, f, "extra"), origin: choice(name, f, "origin", ["INPUT", "COPY", "IMPORT"]), revision: number(name, f, "revision", 1, 2147483647)! };
     }) }));
@@ -207,7 +215,8 @@ function parseFactDetails(dropsJson: string, sidesJson: string | null): Pick<Tra
   const drops: unknown = JSON.parse(dropsJson); const sides: unknown = sidesJson === null ? null : JSON.parse(sidesJson);
   const values = (v: unknown): boolean => !!v && typeof v === "object" && ["reps", "loadGrams", "durationSec", "distanceM"].every((key) => { const n = (v as Record<string, unknown>)[key]; return n === null || typeof n === "number" && Number.isSafeInteger(n) && n >= (key === "loadGrams" ? 0 : 1) && n <= ({ reps: 999, loadGrams: 1000000, durationSec: 86400, distanceM: 1000000 }[key] ?? 0); });
   const side = (v: unknown): boolean => !!v && typeof v === "object" && "values" in v && values(v.values) && "confirmed" in v && typeof v.confirmed === "boolean"
-    && (!("rpe" in v) || v.rpe === null || typeof v.rpe === "number" && Number.isInteger(v.rpe) && v.rpe >= 1 && v.rpe <= 10);
+    && (!("rpe" in v) || v.rpe === null || typeof v.rpe === "number" && Number.isInteger(v.rpe) && v.rpe >= 1 && v.rpe <= 10)
+    && (!("drops" in v) || Array.isArray(v.drops) && v.drops.length <= 9 && v.drops.every(values));
   if (!Array.isArray(drops) || drops.length > 9 || !drops.every(values) || sides !== null && !(typeof sides === "object" && "left" in sides && "right" in sides && side(sides.left) && side(sides.right))) throw new Error("Некорректные мини-сеты или стороны подхода.");
   return { drops, sides } as Pick<TransferFact, "drops" | "sides">;
 }

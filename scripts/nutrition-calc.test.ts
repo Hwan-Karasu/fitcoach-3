@@ -76,8 +76,8 @@ const rebalanceMacros = (calories: number | null, defaults: MacroGrams, manual: 
   const result = rebalanceMacroRanges(calories, pointMacroRanges(defaults), pointMacroRanges(manual), leanMassKg);
   return { protein: result.protein?.min ?? null, fat: result.fat?.min ?? null, carbs: result.carbs?.min ?? null };
 };
-const point = (grams: number) => ({ minX10: Math.round(grams * 10), maxX10: Math.round(grams * 10) });
-const range = (min: number, max: number) => ({ minX10: min * 10, maxX10: max * 10 });
+const point = (grams: number) => ({ minX100: Math.round(grams * 100), maxX100: Math.round(grams * 100) });
+const range = (min: number, max: number) => ({ minX100: Math.round(min * 100), maxX100: Math.round(max * 100) });
 const gramsRange = (min: number, max = min) => ({ min, max });
 const balance = (manual: typeof NONE | { protein: number | null; fat: number | null; carbs: number | null }) => rebalanceMacros(2400, DEFAULTS, manual, 70);
 

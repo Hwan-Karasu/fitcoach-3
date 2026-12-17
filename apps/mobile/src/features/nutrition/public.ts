@@ -30,3 +30,7 @@ export type { CalcCommittedChange, CalcProfileParticipant, NutritionCalcPort, St
 export { CALC_ACTIVITIES, CALC_GOALS, CALC_INTENSITIES, calcMacros, deriveCalc, type CalcActivity, type CalcGoal, type CalcInputs, type CalcIntensity,
   type CalcProfile, type CalcResult, type CalcSex } from "./domain/CalcRules.ts";
 export { computeNutritionStats, type MetricStats, type NutritionDayPoint, type NutritionStats, type NutritionStatsInput } from "./domain/NutritionStats.ts";
+
+export { formatNutrientX100, parseNutrientX100 } from "./domain/NutrientPrecision.ts";
+
+export type { NutritionOcrPort, OcrDocument, OcrToken, NutritionLabelDraft } from "./domain/NutritionLabel.ts";

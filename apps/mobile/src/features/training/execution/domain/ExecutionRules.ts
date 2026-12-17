@@ -114,35 +114,35 @@ export interface SidesChange {
 type SideFlags = Readonly<{ left: boolean; right: boolean }>;
 type SideValuesPair = Readonly<{ left: SetValues; right: SetValues }>;
 
-const plain = (values: SetValues): SetContent => ({ setType: "NORMAL", values, drops: [] });
-
 /**
  * §48.76, §48.80: стороны одностороннего подхода засчитываются отдельно по тем же правилам, что и подход;
  * новый переход любой стороны — повод для таймера (§48.80 п. 6).
  */
 export function sidesAfterSave(mode: ConfirmationMode, was: SideFlags, sides: SideValuesPair,
-  metrics: readonly TrackingMetric[]): SidesChange {
-  return { left: confirmationAfterSave(mode, was.left, plain(sides.left), metrics),
-    right: confirmationAfterSave(mode, was.right, plain(sides.right), metrics) };
+  metrics: readonly TrackingMetric[], setType: SetType = "NORMAL",
+  drops: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }> = { left: [], right: [] }): SidesChange {
+  return { left: confirmationAfterSave(mode, was.left, { setType, values: sides.left, drops: drops.left }, metrics),
+    right: confirmationAfterSave(mode, was.right, { setType, values: sides.right, drops: drops.right }, metrics) };
 }
 
 /** Галочка ручного режима у одной стороны — желаемое состояние этой стороны; другая не меняется. */
 export function sideTo(was: SideFlags, sides: SideValuesPair, side: "L" | "R", confirmed: boolean,
-  metrics: readonly TrackingMetric[]): SidesChange {
+  metrics: readonly TrackingMetric[], setType: SetType = "NORMAL",
+  drops: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }> = { left: [], right: [] }): SidesChange {
   const keep = (value: boolean): ConfirmationChange => ({ confirmed: value, confirmedNow: false });
   return side === "L"
-    ? { left: confirmationTo(was.left, confirmed, plain(sides.left), metrics), right: keep(was.right) }
-    : { left: keep(was.left), right: confirmationTo(was.right, confirmed, plain(sides.right), metrics) };
+    ? { left: confirmationTo(was.left, confirmed, { setType, values: sides.left, drops: drops.left }, metrics), right: keep(was.right) }
+    : { left: keep(was.left), right: confirmationTo(was.right, confirmed, { setType, values: sides.right, drops: drops.right }, metrics) };
 }
 
 /** Односторонний подход: значения только в сторонах, у каждой стороны свой RPE; дроп-сет со сторонами — отдельный срез. */
 export function validateSides(content: SetContent, sides: SideValuesPair, rpes: Readonly<{ left: number | null; right: number | null }>,
-  metrics: readonly TrackingMetric[]): void {
-  if (content.setType === "DROP" || content.drops.length > 0 || hasEnteredData([{ values: content.values, confirmed: false }])) {
+  metrics: readonly TrackingMetric[], sideDrops: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }> = { left: [], right: [] }): void {
+  if (content.drops.length > 0 || hasEnteredData([{ values: content.values, confirmed: false }])) {
     throw new Error("INVALID_METRIC");
   }
-  validateContent(plain(sides.left), rpes.left, metrics);
-  validateContent(plain(sides.right), rpes.right, metrics);
+  validateContent({ ...content, values: sides.left, drops: sideDrops.left }, rpes.left, metrics);
+  validateContent({ ...content, values: sides.right, drops: sideDrops.right }, rpes.right, metrics);
 }
 
 /**

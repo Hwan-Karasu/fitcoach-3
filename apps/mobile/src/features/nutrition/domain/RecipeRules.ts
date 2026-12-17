@@ -67,7 +67,7 @@ export function recipeBases(recipe: Pick<Recipe, "ingredients" | "servingsX10" |
   const totals = recipeTotals(recipe);
   const per = (divisorX10: number, factor: number): Nutrients => {
     const value = (key: keyof Nutrients) => totals[key] === null ? null : Math.round((totals[key] as number) * factor / divisorX10);
-    return { kcalX10: value("kcalX10"), proteinX10: value("proteinX10"), fatX10: value("fatX10"), carbsX10: value("carbsX10") };
+    return { kcalX100: value("kcalX100"), proteinX100: value("proteinX100"), fatX100: value("fatX100"), carbsX100: value("carbsX100") };
   };
   const bases: RecipeBasis[] = [{ basis: { unit: "PORTION", amountX10: 10 }, nutrients: per(recipe.servingsX10, 10) }];
   if (recipe.cookedMassX10 !== null) bases.push({ basis: { unit: "G", amountX10: 1000 }, nutrients: per(recipe.cookedMassX10, 1000) });

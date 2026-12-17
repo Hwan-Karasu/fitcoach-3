@@ -5,14 +5,14 @@ import { fonts } from "../../../shared/ui/theme/typography.ts";
 import type { Nutrients } from "../domain/FoodModel.ts";
 import { TARGET_METRICS, type TargetMetric } from "../domain/TargetModel.ts";
 import { metricLabels, wholeText } from "./nutritionFormat.ts";
-import { formatDecimalX10 } from "../domain/FoodRules.ts";
+import { formatNutrientX100 } from "../domain/NutrientPrecision.ts";
 
 /** Фиксированная ширина числовых колонок: итоги дня, строка приёма и строки продуктов выровнены по одной сетке К | Б | Ж | У (UX v1.1, NUT-FS-15). */
 const COLUMN_WIDTH: Readonly<Record<TargetMetric, number>> = { kcal: 46, protein: 34, fat: 34, carbs: 34 };
-const KEY_OF: Readonly<Record<TargetMetric, keyof Nutrients>> = { kcal: "kcalX10", protein: "proteinX10", fat: "fatX10", carbs: "carbsX10" };
+const KEY_OF: Readonly<Record<TargetMetric, keyof Nutrients>> = { kcal: "kcalX100", protein: "proteinX100", fat: "fatX100", carbs: "carbsX100" };
 
 /** Значения К/Б/Ж/У совпадают: ячейки не перерисовываются при пересоздании объекта с теми же числами. */
-const KEYS_EQUAL = (a: Nutrients | null, b: Nutrients | null) => a === b || (a !== null && b !== null && a.kcalX10 === b.kcalX10 && a.proteinX10 === b.proteinX10 && a.fatX10 === b.fatX10 && a.carbsX10 === b.carbsX10);
+const KEYS_EQUAL = (a: Nutrients | null, b: Nutrients | null) => a === b || (a !== null && b !== null && a.kcalX100 === b.kcalX100 && a.proteinX100 === b.proteinX100 && a.fatX100 === b.fatX100 && a.carbsX100 === b.carbsX100);
 
 /** Цвета колонок берутся из графических токенов темы и акцента; цвет не единственный признак — есть буква, позиция и подпись для чтения с экрана (NUT-FS-17). */
 export function useMacroColors(): Readonly<Record<TargetMetric, string>> {
@@ -38,7 +38,7 @@ export const MacroCells = memo(function MacroCells({ values, bold = false }: Rea
   const { width, fontScale } = useWindowDimensions();
   const display = (metric: TargetMetric) => {
     const value = values?.[KEY_OF[metric]] ?? null;
-    return value === null ? "—" : metric === "kcal" ? wholeText(value) : formatDecimalX10(value);
+    return value === null ? "—" : metric === "kcal" ? wholeText(value) : formatNutrientX100(value);
   };
   return (
     <View style={styles.row}>

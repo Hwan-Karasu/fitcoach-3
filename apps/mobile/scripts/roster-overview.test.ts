@@ -98,7 +98,7 @@ test("optional roster tiles use owner facts, retain zero, and skip reads for uns
     } } as unknown as Ports["measurements"],
     diary: { listEatenEntries: async (id: string) => {
       foodReads += 1;
-      return id === "A" ? [{ snapshot: { eaten: { kcalX10: 0, proteinX10: null, fatX10: null, carbsX10: null } } }] : [];
+      return id === "A" ? [{ snapshot: { eaten: { kcalX100: 0, proteinX100: null, fatX100: null, carbsX100: null } } }] : [];
     } } as unknown as Ports["diary"],
     calc: { listSteps: async (id: string) => { stepReads += 1; return id === "A" ? [{ localDate: "2026-10-17", steps: 0 }] : []; } } as unknown as Ports["calc"],
     latestPoint, sumNutrients,

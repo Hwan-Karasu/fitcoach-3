@@ -9,18 +9,19 @@ import { type BodyPart, type ExerciseDefinition, type SystemCatalog,
 import { EMPTY_OVERLAY, EXERCISE_NAME_MAX, normalizeAliases, validateCustom, type CatalogEntry,
   type CustomExerciseInput, type ExerciseOverlay } from "../domain/ExerciseRules.ts";
 
-import { exercisesBaseline as devExerciseCatalog } from "./ExercisesBaseline.generated.ts";
-export { devExerciseCatalog };
+import { exercisesBaseline } from "./ExercisesBaseline.generated.ts";
+import { customExerciseSidesMigration } from "./CustomExerciseSidesMigration.ts";
+export const devExerciseCatalog = [...exercisesBaseline, customExerciseSidesMigration];
 export const DEV_EXERCISES_LEDGER = "exercises_schema_migrations";
 
 type CustomRow = Readonly<{ id: string; name: string; bodyPart: BodyPart; equipment: string | null;
-  trackingProfile: TrackingProfileId; revision: number }>;
+  trackingProfile: TrackingProfileId; unilateral: number; revision: number }>;
 type OverlayRow = Readonly<{ exerciseId: string; favorite: number; hidden: number; displayName: string | null; aliasesJson: string }>;
 
 function customDefinition(row: CustomRow): ExerciseDefinition {
   return { id: row.id, origin: "CUSTOM", name: row.name, nameEn: null, bodyPart: row.bodyPart, primaryMuscles: [],
     secondaryMuscles: [], equipment: row.equipment, trackingProfile: row.trackingProfile, mechanic: null, difficulty: null,
-    unilateral: false, variationGroup: null, instructions: [], tips: [], textLanguage: "ru", media: null, source: null };
+    unilateral: row.unilateral === 1, variationGroup: null, instructions: [], tips: [], textLanguage: "ru", media: null, source: null };
 }
 
 function overlayOf(row: OverlayRow | undefined): ExerciseOverlay {
@@ -30,7 +31,7 @@ function overlayOf(row: OverlayRow | undefined): ExerciseOverlay {
     aliases: Array.isArray(aliases) ? aliases.filter((item): item is string => typeof item === "string") : [] };
 }
 
-const customColumns = `id, name, body_part AS bodyPart, equipment, tracking_profile AS trackingProfile, revision`;
+const customColumns = `id, name, body_part AS bodyPart, equipment, tracking_profile AS trackingProfile, unilateral, revision`;
 
 export class DevExerciseCatalogRepository implements ExerciseCatalogPort {
   private connection: SqliteConnectionPort | null = null;
@@ -149,8 +150,8 @@ export class DevExerciseCatalogRepository implements ExerciseCatalogPort {
       const id = `usr:${uuid}`;
       const stamp = now.toISOString();
       await tx.run(`INSERT INTO custom_exercises (id, workspace_id, name, body_part, equipment, tracking_profile,
-          revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      [id, this.workspaceId, valid.name, valid.bodyPart, valid.equipment, valid.trackingProfile, stamp, stamp]);
+          unilateral, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      [id, this.workspaceId, valid.name, valid.bodyPart, valid.equipment, valid.trackingProfile, valid.unilateral ? 1 : 0, stamp, stamp]);
       const definition = await this.definition(tx, id);
       if (definition === null) throw new Error("EXERCISE_NOT_FOUND");
       return definition;
@@ -163,30 +164,45 @@ export class DevExerciseCatalogRepository implements ExerciseCatalogPort {
     now: Date = new Date()): Promise<ExerciseDefinition> {
     if (this.systemById.has(id)) throw new Error("EXERCISE_SYSTEM_READ_ONLY");
     const valid = validateCustom(input);
-    const updated = await this.ready().writer.write(async (tx) => {
+    const result = await this.ready().writer.write(async (tx) => {
       const current = await tx.first<CustomRow>(`SELECT ${customColumns} FROM custom_exercises
         WHERE workspace_id = ? AND id = ? AND archived_at IS NULL`, [this.workspaceId, id]);
       if (current === null) throw new Error("EXERCISE_NOT_FOUND");
       if (current.revision !== expectedRevision) throw new Error("EXERCISE_STALE");
-      if (current.trackingProfile !== valid.trackingProfile) {
-        // Любые разные V1-профили меняют набор/семантику обязательных метрик. Историю нельзя переинтерпретировать (§39.3).
+      const profileChanged = current.trackingProfile !== valid.trackingProfile;
+      const sidesChanged = (current.unilateral === 1) !== valid.unilateral;
+      let converted: readonly Readonly<{ clientId: string; programId: string }>[] = [];
+      if (profileChanged || sidesChanged) {
+        // Профиль и раздельный учёт сторон меняют семантику результатов; историю нельзя переинтерпретировать (§39.3).
         if (this.history === undefined) throw new Error("EXERCISE_HISTORY_UNAVAILABLE");
-        if (await this.history.hasFacts(tx, id)) throw new Error("EXERCISE_PROFILE_IN_USE");
+        if (await this.history.hasFacts(tx, id)) {
+          if (profileChanged || current.unilateral === 1 || !this.history.convertToSides) {
+            throw new Error(profileChanged ? "EXERCISE_PROFILE_IN_USE" : "EXERCISE_SIDES_IN_USE");
+          }
+          converted = await this.history.convertToSides(tx, id);
+        }
       }
       const result = await tx.run(`UPDATE custom_exercises SET name = ?, body_part = ?, equipment = ?,
-          tracking_profile = ?, revision = revision + 1, updated_at = ?
+          tracking_profile = ?, unilateral = ?, revision = revision + 1, updated_at = ?
         WHERE workspace_id = ? AND id = ? AND revision = ? AND archived_at IS NULL`,
-      [valid.name, valid.bodyPart, valid.equipment, valid.trackingProfile, now.toISOString(), this.workspaceId, id,
+      [valid.name, valid.bodyPart, valid.equipment, valid.trackingProfile, valid.unilateral ? 1 : 0, now.toISOString(), this.workspaceId, id,
         expectedRevision]);
       if (result.changes !== 1) {
         throw new Error((await this.definition(tx, id)) === null ? "EXERCISE_NOT_FOUND" : "EXERCISE_STALE");
       }
       const definition = await this.definition(tx, id);
       if (definition === null) throw new Error("EXERCISE_NOT_FOUND");
-      return definition;
+      return { definition, converted };
     });
     this.publish();
-    return updated;
+    this.history?.notifyConverted?.(result.converted);
+    return result.definition;
+  }
+
+  async previewSidesConversion(id: string): Promise<Readonly<{ sets: number; dropSets: number }>> {
+    const { connection } = this.ready();
+    if (!this.history?.previewSides) throw new Error("EXERCISE_HISTORY_UNAVAILABLE");
+    return this.history.previewSides(connection, id);
   }
 
   async archiveCustom(id: string, now: Date = new Date()): Promise<void> {

@@ -10,22 +10,22 @@ import { TARGET_METRICS, type Corridors, type TargetException, type TargetMetric
 import { hasAnyRange, validateCorridors, validateVersion } from "../domain/TargetRules.ts";
 import { DEV_NUTRITION_LEDGER, devNutritionCatalog } from "./DevNutritionCatalog.ts";
 
-type CorridorRow = { readonly [K in `${TargetMetric}_min_x10` | `${TargetMetric}_max_x10`]: number | null };
+type CorridorRow = { readonly [K in `${TargetMetric}_min_x100` | `${TargetMetric}_max_x100`]: number | null };
 
-const corridorSelect = TARGET_METRICS.map((metric) => `${metric}_min_x10, ${metric}_max_x10`).join(", ");
-const corridorColumnNames = TARGET_METRICS.flatMap((metric) => [`${metric}_min_x10`, `${metric}_max_x10`]);
+const corridorSelect = TARGET_METRICS.map((metric) => `${metric}_min_x100, ${metric}_max_x100`).join(", ");
+const corridorColumnNames = TARGET_METRICS.flatMap((metric) => [`${metric}_min_x100`, `${metric}_max_x100`]);
 
 function toCorridors(row: CorridorRow): Corridors {
   const pick = (metric: TargetMetric): TargetRange | null => {
-    const min = row[`${metric}_min_x10`];
-    const max = row[`${metric}_max_x10`];
-    return min === null || max === null ? null : { minX10: min, maxX10: max };
+    const min = row[`${metric}_min_x100`];
+    const max = row[`${metric}_max_x100`];
+    return min === null || max === null ? null : { minX100: min, maxX100: max };
   };
   return { kcal: pick("kcal"), protein: pick("protein"), fat: pick("fat"), carbs: pick("carbs") };
 }
 
 const corridorValues = (corridors: Corridors): SqlValue[] =>
-  TARGET_METRICS.flatMap((metric) => [corridors[metric]?.minX10 ?? null, corridors[metric]?.maxX10 ?? null]);
+  TARGET_METRICS.flatMap((metric) => [corridors[metric]?.minX100 ?? null, corridors[metric]?.maxX100 ?? null]);
 
 interface VersionRow { readonly id: string; readonly clientId: string; readonly effectiveFrom: string; readonly revision: number; readonly homeAdjustmentJson: string | null }
 
@@ -33,7 +33,7 @@ async function loadVersions(reader: SqliteStatementPort, workspaceId: string, cl
   const versions = await reader.all<VersionRow>(`SELECT id, client_id AS clientId, effective_from AS effectiveFrom, revision, home_adjustment_json AS homeAdjustmentJson FROM nutrition_target_versions
     WHERE workspace_id = ? AND client_id = ? ORDER BY effective_from`, [workspaceId, clientId]);
   if (versions.length === 0) return [];
-  const days = await reader.all<CorridorRow & { readonly version_id: string; readonly weekday: number }>(`SELECT d.version_id, d.weekday, ${corridorSelect.replace(/(\w+_(?:min|max)_x10)/gu, "d.$1")}
+  const days = await reader.all<CorridorRow & { readonly version_id: string; readonly weekday: number }>(`SELECT d.version_id, d.weekday, ${corridorSelect.replace(/(\w+_(?:min|max)_x100)/gu, "d.$1")}
     FROM nutrition_target_days d JOIN nutrition_target_versions v ON v.id = d.version_id WHERE v.workspace_id = ? AND v.client_id = ?`, [workspaceId, clientId]);
   return versions.map(({ homeAdjustmentJson, ...version }) => ({ ...version,
     homeAdjustment: homeAdjustmentJson === null ? null : (JSON.parse(homeAdjustmentJson) as NonNullable<TargetVersion["homeAdjustment"]>), days: Array.from({ length: 7 }, (_, weekday) => {

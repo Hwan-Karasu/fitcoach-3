@@ -9,6 +9,7 @@ import { navigationBorder } from "../../shared/ui/theme/navigationBorder.ts";
 import type { ApplicationServices } from "../composition/createServices.ts";
 import { restTimerDiagnostics } from "../../shared/diagnostics/RestTimerDiagnostics.ts";
 import { useKeyboardVisible } from "./useKeyboardVisible.ts";
+import { FIELD_DIAGNOSTICS, keyboardDiagnostics } from "../../shared/diagnostics/KeyboardDiagnostics.ts";
 
 /** Общий контейнер живёт рядом со стеком, а не внутри меняющихся карточек клиентов. */
 export function UnifiedBottomPanel({ services, onOpen }: Readonly<{
@@ -41,6 +42,10 @@ export function UnifiedBottomPanel({ services, onOpen }: Readonly<{
   const render = (area: ReactNode, hasTimers: boolean) => entry === null && !hasTimers
     ? (keyboardVisible ? null : <View style={{ height: bottom, backgroundColor: colors.canvas }} />)
     : <View testID="unified-bottom-panel"
+        onLayout={FIELD_DIAGNOSTICS ? event => {
+          const { y, height } = event.nativeEvent.layout;
+          keyboardDiagnostics.record("bottom-panel", { y, height, keyboardVisible, hasTimers, safeBottom: insets.bottom });
+        } : undefined}
         style={[styles.panel, { paddingBottom: bottom, backgroundColor: colors.navigation, borderTopColor: navigationBorder(colors) }, keyboardVisible ? styles.hidden : null]}>
         {area}
         {entry?.participants}

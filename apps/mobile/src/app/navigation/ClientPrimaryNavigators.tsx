@@ -1,3 +1,5 @@
+import type { HistorySource } from "../../shared/training-transfer/TrainingHistory.ts";
+import { nutritionLabelOcr, nutritionPhotoPreparation } from "../composition/nutritionOcr.ts";
 import { Profiler, useEffect, useRef, useState, type ReactNode } from "react";
 import { BuilderExcelImport } from "./BuilderExcelImport.tsx";
 import { expoWorkbookFiles } from "../composition/workbookFiles.ts";
@@ -39,7 +41,7 @@ type NutritionRoutes = {
   NutritionIndex: Readonly<{ reserved?: never }> | undefined;
   NutritionStats: Readonly<{ reserved?: never }> | undefined;
   NutritionAdd: { localDate: string; slot: MealSlot; filter?: CatalogFilter };
-  NutritionFood: { name?: string; foodId?: string; detailsRequest?: number };
+  NutritionFood: { name?: string; foodId?: string; detailsRequest?: number; scanOnOpen?: boolean };
   NutritionRecipe: { recipeId?: string } | undefined;
 };
 const nutritionTitles: Readonly<Record<keyof NutritionRoutes, string>> = { NutritionIndex: "Питание", NutritionStats: "Статистика", NutritionAdd: "Добавить еду", NutritionFood: "Продукт", NutritionRecipe: "Рецепт" };
@@ -47,7 +49,7 @@ type TrainingRoutes = {
   TrainingIndex: undefined;
   TrainingChooser: undefined;
   TrainingTemplates: undefined;
-  TrainingMatrix: { programId: string };
+  TrainingMatrix: { programId: string; historyOverride?: Readonly<{ slot: WorkoutSlot; source: HistorySource }> };
   /** Конструктор Расширенной: создание; с `programId` — «+ Мезоцикл», с `mesocycleId` — правка (UI-OWN-041). */
   TrainingCreate: { kind: ProgramKind; picked?: PickedExercise; programId?: string; mesocycleId?: string; weekIndex?: number; templateId?: string; templateEditId?: string };
   /** `switchedAt` — конструктор переключил цикл: программа откроется на нём при выходе (CYCLE-STRIP). */
@@ -185,13 +187,13 @@ export function NutritionNavigator({ clientId, clientName, clientEmoji, body, fo
       <NutritionStack.Screen name="NutritionAdd" options={{ headerShown: false }}>
         {({ navigation, route }) => <NutritionAddRoute navigation={navigation}>
           {(onDirtyChange) => <AddFoodScreen key={`${clientId}:${route.params.localDate}:${route.params.slot}`} clientId={clientId} localDate={route.params.localDate} slot={route.params.slot} initialFilter={route.params.filter}
-            foods={foods} recipes={recipes} diary={diary} onCreateFood={(name) => navigation.navigate("NutritionFood", { name })} onDirtyChange={onDirtyChange} onAdded={() => navigation.goBack()} onBack={() => navigation.goBack()}
+            foods={foods} recipes={recipes} diary={diary} onCreateFood={(name) => navigation.navigate("NutritionFood", { name })} onScanFood={(name) => navigation.navigate("NutritionFood", { name, scanOnOpen: true })} onDirtyChange={onDirtyChange} onAdded={() => navigation.goBack()} onBack={() => navigation.goBack()}
             onCreateRecipe={() => navigation.navigate("NutritionRecipe")} onEditFood={(foodId) => navigation.navigate("NutritionFood", { foodId })} onEditRecipe={(recipeId) => navigation.navigate("NutritionRecipe", { recipeId })} />}
         </NutritionAddRoute>}
       </NutritionStack.Screen>
       <NutritionStack.Screen name="NutritionFood">
         {({ navigation, route }) => <NutritionAddRoute navigation={navigation} food>{(onDirtyChange) =>
-          <FoodEditorScreen key={route.params.foodId ?? "new"} foods={foods} foodId={route.params.foodId} initialName={route.params.name} detailsRequest={route.params.detailsRequest} onDirtyChange={onDirtyChange} onSaved={() => navigation.goBack()} />
+          <FoodEditorScreen key={`${clientId}:${route.key}`} ocr={nutritionLabelOcr} photos={nutritionPhotoPreparation} scanOnOpen={route.params.scanOnOpen} foods={foods} foodId={route.params.foodId} initialName={route.params.name} detailsRequest={route.params.detailsRequest} onDirtyChange={onDirtyChange} onSaved={() => navigation.goBack()} />
         }</NutritionAddRoute>}
       </NutritionStack.Screen>
       <NutritionStack.Screen name="NutritionRecipe">
@@ -228,7 +230,7 @@ export function TrainingNavigator({ clientId, clientName, clientEmoji, onOpenExe
   onExitClient: () => void;
   onOpenClients: () => void;
   /** Карточка упражнения из дневника (корневой стек). */
-  onOpenExercise?: (exerciseId: string) => void;
+  onOpenExercise?: (clientId: string, exerciseId: string) => void;
 }>) {
   const { palette } = usePrototypeTheme();
   // UI-OWN-043: участник группы, чьи данные открыты (как в 2.0); `null` — клиент карточки. Экраны стека получают его.
@@ -313,6 +315,7 @@ export function TrainingNavigator({ clientId, clientName, clientEmoji, onOpenExe
       <TrainingStack.Screen name="TrainingMatrix">
         {/* UI-OWN-045: матрица — таблица с правкой на месте, без перехода в дневник по нажатию. */}
         {({ navigation, route }) => <ProgramMatrixScreen clientId={viewer} programId={route.params.programId} plans={repository}
+          {...(route.params.historyOverride === undefined ? {} : { historyOverride: route.params.historyOverride })}
           execution={execution} exercises={exerciseLookup}
           onProgramTitle={(title) => navigation.setOptions({ headerTitle: title })} />}
       </TrainingStack.Screen>
@@ -490,7 +493,8 @@ export function TrainingNavigator({ clientId, clientName, clientEmoji, onOpenExe
           restTimers={restTimers} activeWorkouts={activeWorkouts} onOpenWorkout={onOpenWorkout} exercises={exerciseLookup}
           focusExerciseId={route.params.focusExerciseId ?? null} focusExerciseRequest={route.params.focusExerciseRequest ?? 0}
           picked={route.params.picked ?? null} onOpenExercise={onOpenExercise}
-          onOpenMatrix={() => navigation.navigate("TrainingMatrix", { programId: route.params.programId })}
+          onOpenMatrix={(historyOverride) => navigation.push("TrainingMatrix", { programId: route.params.programId,
+            ...(historyOverride === undefined ? {} : { historyOverride }) })}
           onPickExercises={(replace) => navigation.navigate("TrainingPickExercise", { workoutId: route.params.workoutId,
             ...(replace === undefined ? {} : { replace }),
             returnTo: { name: "TrainingWorkout", params: { programId: route.params.programId, weekIndex: route.params.weekIndex,

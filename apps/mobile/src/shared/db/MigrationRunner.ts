@@ -5,6 +5,9 @@ export interface MigrationStep {
   readonly version: number;
   readonly checksum: string;
   readonly statements: readonly string[];
+  /** Versioned data-only conversion, in the same transaction and before the ledger receipt.
+   * All schema objects must still be declared in statements for identity inspection. */
+  readonly migrateData?: (tx: SqliteStatementPort) => Promise<void>;
 }
 
 interface AppliedMigration { readonly version: number; readonly checksum: string }
@@ -51,6 +54,7 @@ export async function runMigrationsInTransaction(tx: SqliteStatementPort, catalo
   const newVersions: number[] = [];
   for (const step of catalog.slice(applied.length)) {
     for (const statement of step.statements) await tx.run(statement);
+    await step.migrateData?.(tx);
     await tx.run(`INSERT INTO ${ledger} (version, checksum) VALUES (?, ?)`, [step.version, step.checksum]);
     newVersions.push(step.version);
   }

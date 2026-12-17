@@ -1,3 +1,4 @@
+import { isHistorySetContext } from "../../../../shared/training-transfer/TrainingHistory.ts";
 import { runMigrations } from "../../../../shared/db/MigrationRunner.ts";
 import { SharedSqliteDatabase } from "../../../../shared/db/SharedSqliteDatabase.ts";
 import { UUID_V4_SQL } from "../../../../shared/db/SqlIds.ts";
@@ -40,13 +41,14 @@ const SESSION_COLUMNS = `id, client_id AS clientId, program_id AS programId, wee
 const FACT_COLUMNS = `id, planned_set_id AS plannedSetId, planned_exercise_id AS plannedExerciseId,
   exercise_id AS exerciseId, position, set_type AS setType, reps, load_grams AS loadGrams,
   duration_sec AS durationSec, distance_m AS distanceM, rpe, confirmed_at AS confirmedAt, revision, extra,
-  removed_at AS removedAt, sided, origin`;
+  removed_at AS removedAt, sided, origin, history_context AS historyContext`;
 
 type FactRow = Readonly<{
   id: string; plannedSetId: string; plannedExerciseId: string; exerciseId: string; position: number;
   setType: SetType; reps: number | null; loadGrams: number | null; durationSec: number | null; distanceM: number | null;
   rpe: number | null; confirmedAt: string | null; revision: number; extra: number; removedAt: string | null; sided: number;
   origin: SetFact["origin"];
+  historyContext: string | null;
 }>;
 
 type SideRow = Readonly<{ setId: string; side: "L" | "R"; reps: number | null; loadGrams: number | null;
@@ -79,14 +81,42 @@ function factSides(row: FactRow, stored: StoredSides | undefined): SetFact["side
   return { left: side(stored?.L), right: side(stored?.R) };
 }
 
+type StoredSideDrops = Readonly<{ L?: readonly SetValues[]; R?: readonly SetValues[] }>;
+async function sideDropsWhere(port: SqliteStatementPort, workspaceId: string, condition: string, params: readonly SqlValue[]):
+  Promise<ReadonlyMap<string, StoredSideDrops>> {
+  const result = new Map<string, { L?: SetValues[]; R?: SetValues[] }>();
+  const rows = await port.all<DropRow & { side: "L" | "R" }>(`SELECT set_id AS setId, side, reps, load_grams AS loadGrams,
+    duration_sec AS durationSec, distance_m AS distanceM FROM training_performed_side_drops
+    WHERE workspace_id = ? AND ${condition} ORDER BY set_id, side, position`, [workspaceId, ...params]);
+  for (const row of rows) {
+    const group = result.get(row.setId) ?? {};
+    group[row.side] = [...(group[row.side] ?? []), valuesOf(row)];
+    result.set(row.setId, group);
+  }
+  return result;
+}
+
+async function sideDropsOf(port: SqliteStatementPort, workspaceId: string, setIds: readonly string[]):
+  Promise<ReadonlyMap<string, StoredSideDrops>> {
+  if (setIds.length === 0) return new Map();
+  return sideDropsWhere(port, workspaceId, `set_id IN (${setIds.map(() => "?").join(", ")})`, setIds);
+}
+
+function factSidesWithDrops(row: FactRow, stored: StoredSides | undefined, drops: StoredSideDrops | undefined): SetFact["sides"] {
+  const sides = factSides(row, stored);
+  return sides === null ? null : { left: { ...sides.left, drops: drops?.L ?? [] }, right: { ...sides.right, drops: drops?.R ?? [] } };
+}
+
 function valuesOf(row: SetValues): SetValues {
   return { reps: row.reps, loadGrams: row.loadGrams, durationSec: row.durationSec, distanceM: row.distanceM };
 }
 
 function toFact(row: FactRow, drops: readonly SetValues[], sides: SetFact["sides"] = null): SetFact {
+  const context = row.historyContext == null ? null : readStoredJson(row.historyContext, isHistorySetContext, `set-history:${row.id}`);
   return { id: row.id, plannedSetId: row.plannedSetId, plannedExerciseId: row.plannedExerciseId, exerciseId: row.exerciseId,
     position: row.position, setType: row.setType, values: valuesOf(row), drops, sides, rpe: row.sided === 1 ? null : row.rpe,
-    confirmed: row.confirmedAt !== null, extra: row.extra === 1, origin: row.origin, revision: row.revision };
+    confirmed: row.confirmedAt !== null, extra: row.extra === 1, origin: row.origin, revision: row.revision,
+    ...(context === null ? {} : { historyContext: context }) };
 }
 
 type DropRow = Readonly<{ setId: string; reps: number | null; loadGrams: number | null; durationSec: number | null;
@@ -130,7 +160,7 @@ function mergeSides(change: SidesChange): ConfirmationChange {
 /** Сторона дневника в PermanentlyDeleteArchivedClient (§15.7): выполнения и факты подходов клиента. */
 export const devTrainingExecutionClientDeletionParticipant = {
   owner: "training.execution",
-  tables: ["training_exercise_notes", "training_performed_sides", "training_performed_drops", "training_performed_sets", "training_sessions",
+  tables: ["training_exercise_notes", "training_performed_side_drops", "training_performed_sides", "training_performed_drops", "training_performed_sets", "training_sessions",
     "training_rest_timers"] as const,
   async count(tx: SqliteStatementPort, workspaceId: string, clientId: string): Promise<number> {
     const row = await tx.first<{ n: number }>(`SELECT count(*) AS n FROM training_sessions
@@ -140,6 +170,9 @@ export const devTrainingExecutionClientDeletionParticipant = {
   async detach(tx: SqliteStatementPort, workspaceId: string, clientId: string): Promise<void> {
     await tx.run(`DELETE FROM training_exercise_notes WHERE workspace_id = ? AND session_id IN
       (SELECT id FROM training_sessions WHERE workspace_id = ? AND client_id = ?)`, [workspaceId, workspaceId, clientId]);
+    await tx.run(`DELETE FROM training_performed_side_drops WHERE workspace_id = ? AND set_id IN
+      (SELECT f.id FROM training_performed_sets f JOIN training_sessions s ON s.id = f.session_id
+        WHERE s.workspace_id = ? AND s.client_id = ?)`, [workspaceId, workspaceId, clientId]);
     await tx.run(`DELETE FROM training_performed_sides WHERE workspace_id = ? AND set_id IN
       (SELECT f.id FROM training_performed_sets f JOIN training_sessions s ON s.id = f.session_id
         WHERE s.workspace_id = ? AND s.client_id = ?)`, [workspaceId, workspaceId, clientId]);
@@ -273,10 +306,11 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
       WHERE workspace_id = ? AND session_id = ? AND removed_at IS NULL`, [this.workspaceId, session.id]);
     const drops = await dropsOf(connection, this.workspaceId, rows.filter((row) => row.setType === "DROP").map((row) => row.id));
     const sides = await sidesOf(connection, this.workspaceId, rows.filter((row) => row.sided === 1).map((row) => row.id));
+    const sideDrops = await sideDropsOf(connection, this.workspaceId, rows.filter((row) => row.sided === 1 && row.setType === "DROP").map((row) => row.id));
     const notes = await connection.all<{ plannedExerciseId: string; note: string }>(`SELECT planned_exercise_id AS plannedExerciseId,
       note FROM training_exercise_notes WHERE workspace_id = ? AND session_id = ?`, [this.workspaceId, session.id]);
     return { session, facts: new Map(rows.map((row) => [row.plannedSetId,
-      toFact(row, drops.get(row.id) ?? [], factSides(row, sides.get(row.id)))])),
+      toFact(row, drops.get(row.id) ?? [], factSidesWithDrops(row, sides.get(row.id), sideDrops.get(row.id)))])),
     notes: new Map(notes.map((item) => [item.plannedExerciseId, item.note])) };
   }
 
@@ -304,6 +338,7 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
       FROM training_performed_sets WHERE workspace_id = ? AND removed_at IS NULL AND session_id IN (${inSessions})`, [ws, ws, ...params]);
     const drops = await dropsWhere(connection, ws, `set_id IN (${setIds})`, [ws, ws, ...params]);
     const sides = await sidesWhere(connection, ws, `set_id IN (${setIds})`, [ws, ws, ...params]);
+    const sideDrops = await sideDropsWhere(connection, ws, `set_id IN (${setIds})`, [ws, ws, ...params]);
     const notes = await connection.all<{ sessionId: string; plannedExerciseId: string; note: string }>(`SELECT session_id AS sessionId,
       planned_exercise_id AS plannedExerciseId, note FROM training_exercise_notes
       WHERE workspace_id = ? AND session_id IN (${inSessions})`, [ws, ws, ...params]);
@@ -313,12 +348,15 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
     for (const item of notes) notesBySession.set(item.sessionId, (notesBySession.get(item.sessionId) ?? new Map()).set(item.plannedExerciseId, item.note));
     return sessions.map(({ originJson, ...session }) => ({ session, originJson,
       execution: { session, facts: new Map((factsBySession.get(session.id) ?? []).map((row) => [row.plannedSetId,
-        toFact(row, drops.get(row.id) ?? [], factSides(row, sides.get(row.id)))])),
+        toFact(row, drops.get(row.id) ?? [], factSidesWithDrops(row, sides.get(row.id), sideDrops.get(row.id)))])),
       notes: notesBySession.get(session.id) ?? new Map<string, string>() } satisfies WorkoutExecution }));
   }
 
-  async listProgramExecutions(clientId: string, programId: string) {
-    const rows = await this.readExecutions(this.ready().connection, "s.client_id = ? AND s.program_id = ? AND s.plan_deleted_at IS NULL", [clientId, programId]);
+  async listProgramExecutions(clientId: string, programId: string, includeRetainedHistory = false) {
+    const rows = await this.readExecutions(this.ready().connection, `s.client_id = ? AND s.program_id = ?
+      AND (s.plan_deleted_at IS NULL${includeRetainedHistory ? ` OR EXISTS (SELECT 1 FROM training_performed_sets f
+        WHERE f.workspace_id = s.workspace_id AND f.session_id = s.id AND f.history_context IS NOT NULL
+          AND f.confirmed_at IS NOT NULL AND f.removed_at IS NULL)` : ""})`, [clientId, programId]);
     return rows.map(({ session, execution }) => ({ weekIndex: session.weekIndex, plannedWorkoutId: session.plannedWorkoutId, execution }));
   }
 
@@ -421,15 +459,17 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
           AND s.plan_deleted_at IS NULL AND f.confirmed_at IS NOT NULL AND f.removed_at IS NULL
       ) SELECT ${FACT_COLUMNS}, queryIndex, date FROM sourceFacts ORDER BY queryIndex, position`,
     [JSON.stringify(requested), this.workspaceId, slot.clientId, slot.programId, slot.weekIndex - 1]);
-    const [drops, sides] = await Promise.all([
+    const [drops, sides, sideDrops] = await Promise.all([
       dropsOf(connection, this.workspaceId, [...new Set(rows.filter((row) => row.setType === "DROP").map((row) => row.id))]),
       sidesOf(connection, this.workspaceId, [...new Set(rows.filter((row) => row.sided === 1).map((row) => row.id))]),
+      sideDropsOf(connection, this.workspaceId, [...new Set(rows.filter((row) => row.sided === 1 && row.setType === "DROP").map((row) => row.id))]),
     ]);
     const sources = new Map<number, { setType: SetType; value: PreviousSet }[]>();
     const confirmedSide = (value: SideRow | undefined) => value?.confirmedAt != null ? valuesOf(value) : null;
     for (const row of rows) {
       const source = sources.get(row.queryIndex) ?? [];
       source.push({ setType: row.setType, value: { values: valuesOf(row), drops: drops.get(row.id) ?? [], date: row.date,
+        sideDrops: { left: sideDrops.get(row.id)?.L ?? [], right: sideDrops.get(row.id)?.R ?? [] },
         sides: row.sided === 1 ? { left: confirmedSide(sides.get(row.id)?.L), right: confirmedSide(sides.get(row.id)?.R) } : null } });
       sources.set(row.queryIndex, source);
     }
@@ -446,9 +486,11 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
 
   /** Записать факт по выбранному переходу подтверждения; ревизия проверяется в той же транзакции. */
   private async writeFact(tx: SqliteStatementPort, identity: SetIdentity, now: Date,
-    next: (existing: FactRow | null, existingDrops: readonly SetValues[], mode: ConfirmationMode, existingSides: StoredSides) =>
+    next: (existing: FactRow | null, existingDrops: readonly SetValues[], mode: ConfirmationMode, existingSides: StoredSides,
+      existingSideDrops: StoredSideDrops) =>
       Readonly<{ content: SetContent; rpe: number | null; change: ConfirmationChange;
-        sides: Readonly<{ pair: Readonly<{ left: SetValues; right: SetValues }>; change: SidesChange; rpes: Readonly<{ left: number | null; right: number | null }> }> | null }>,
+        sides: Readonly<{ pair: Readonly<{ left: SetValues; right: SetValues }>; change: SidesChange; rpes: Readonly<{ left: number | null; right: number | null }>;
+          drops: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }> }> | null }>,
     /** Копирование недели не проводит занятие: начало ставится только вводом тренера (§48.24 п. 3). */
     markStart = true):
     Promise<SetSaveResult> {
@@ -460,15 +502,27 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
     if (existing !== null && existing.exerciseId !== identity.exerciseId) throw new Error("WRONG_CLIENT_SCOPE");
     const existingDrops = existing === null ? [] : (await dropsOf(tx, this.workspaceId, [existing.id])).get(existing.id) ?? [];
     const existingSides = existing === null ? {} : (await sidesOf(tx, this.workspaceId, [existing.id])).get(existing.id) ?? {};
-    const { content, rpe, change, sides } = next(existing, existingDrops, mode, existingSides);
+    const existingSideDrops = existing === null ? {} : (await sideDropsOf(tx, this.workspaceId, [existing.id])).get(existing.id) ?? {};
+    const { content, rpe, change, sides } = next(existing, existingDrops, mode, existingSides, existingSideDrops);
     if (existing !== null) {
       assertDropStructure({ confirmed: existing.confirmedAt !== null, setType: existing.setType, dropCount: existingDrops.length },
         content);
+      if (existing.sided === 1 && existing.setType === "DROP") {
+        const before = { L: existingSides.L?.confirmedAt != null, R: existingSides.R?.confirmedAt != null };
+        for (const side of ["L", "R"] as const) {
+          if (!before[side]) continue;
+          const count = (existingSideDrops[side] ?? []).length;
+          const after = sides?.drops[side === "L" ? "left" : "right"] ?? [];
+          if (content.setType !== "DROP" || after.length !== count) throw new Error("DROP_STRUCTURE_LOCKED");
+        }
+      }
     }
     const { values, setType } = content;
     if (existing?.extra === 1 && setType !== "WARMUP") throw new Error("INVALID_METRIC");
     const stamp = now.toISOString();
     const confirmedAt = !change.confirmed ? null : change.confirmedNow ? stamp : existing?.confirmedAt ?? stamp;
+    const context = change.confirmedNow && existing?.historyContext == null && identity.historyContext !== undefined
+      && isHistorySetContext(identity.historyContext) ? JSON.stringify(identity.historyContext) : null;
     const params = [identity.plannedExerciseId, identity.position, setType, values.reps, values.loadGrams, values.durationSec,
       values.distanceM, rpe, confirmedAt, stamp, sides === null ? 0 : 1];
     if (existing === null) {
@@ -476,12 +530,13 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
       if (!id) throw new Error("FACT_ID_UNAVAILABLE");
       await tx.run(`INSERT INTO training_performed_sets (planned_exercise_id, position, set_type, reps, load_grams,
         duration_sec, distance_m, rpe, confirmed_at, updated_at, sided, id, workspace_id, session_id, planned_set_id, exercise_id,
-        origin, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'INPUT', 1)`,
-      [...params, id, this.workspaceId, session.id, identity.plannedSetId, identity.exerciseId]);
+        origin, revision, history_context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'INPUT', 1, ?)`,
+      [...params, id, this.workspaceId, session.id, identity.plannedSetId, identity.exerciseId, context]);
     } else {
       await tx.run(`UPDATE training_performed_sets SET planned_exercise_id = ?, position = ?, set_type = ?, reps = ?,
         load_grams = ?, duration_sec = ?, distance_m = ?, rpe = ?, confirmed_at = ?, updated_at = ?, sided = ?, origin = 'INPUT',
-        revision = revision + 1 WHERE workspace_id = ? AND id = ?`, [...params, this.workspaceId, existing.id]);
+        revision = revision + 1, history_context = COALESCE(history_context, ?) WHERE workspace_id = ? AND id = ?`,
+      [...params, context, this.workspaceId, existing.id]);
     }
     const saved = await this.factOf(tx, session.id, identity.plannedSetId);
     if (saved === null) throw new Error("FACT_NOT_FOUND");
@@ -493,6 +548,7 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
         drop.durationSec, drop.distanceM]);
     }
     // Стороны — тоже часть того же факта: у каждой своя отметка выполнения (§48.76).
+    await tx.run("DELETE FROM training_performed_side_drops WHERE workspace_id = ? AND set_id = ?", [this.workspaceId, saved.id]);
     await tx.run("DELETE FROM training_performed_sides WHERE workspace_id = ? AND set_id = ?", [this.workspaceId, saved.id]);
     if (sides !== null) {
       const sideStamp = (sideChange: ConfirmationChange, before: SideRow | undefined) =>
@@ -502,9 +558,15 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
         await tx.run(`INSERT INTO training_performed_sides (workspace_id, set_id, side, reps, load_grams, duration_sec,
           distance_m, confirmed_at, rpe) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [this.workspaceId, saved.id, side, sideValues.reps,
           sideValues.loadGrams, sideValues.durationSec, sideValues.distanceM, sideStamp(sideChange, before), side === "L" ? sides.rpes.left : sides.rpes.right]);
+        for (const [index, drop] of sides.drops[side === "L" ? "left" : "right"].entries()) {
+          await tx.run(`INSERT INTO training_performed_side_drops (workspace_id, set_id, side, position, reps, load_grams,
+            duration_sec, distance_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [this.workspaceId, saved.id, side, index + 2,
+            drop.reps, drop.loadGrams, drop.durationSec, drop.distanceM]);
+        }
       }
     }
     const storedSides = (await sidesOf(tx, this.workspaceId, [saved.id])).get(saved.id);
+    const storedSideDrops = (await sideDropsOf(tx, this.workspaceId, [saved.id])).get(saved.id);
     // PC §48.86.13: первое подтверждение подхода в этой тренировке ставит предполагаемое начало занятия (правится вручную). Ревизию выполнения
     // не меняем: ввод подходов не должен конфликтовать с правкой исхода и даты.
     let started = session;
@@ -513,7 +575,7 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
         [stamp, this.workspaceId, session.id]);
       started = { ...session, startedAt: stamp };
     }
-    return { fact: toFact(saved, content.drops, factSides(saved, storedSides)), session: started, confirmedNow: change.confirmedNow };
+    return { fact: toFact(saved, content.drops, factSidesWithDrops(saved, storedSides, storedSideDrops)), session: started, confirmedNow: change.confirmedNow };
   }
 
   async saveSet(input: SaveSetInput, now: Date = new Date()): Promise<SetSaveResult> {
@@ -522,17 +584,21 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
     const content: SetContent = { setType: input.setType, values: input.values, drops: input.drops };
     const pair = input.sides;
     if (pair === undefined) validateContent(content, input.rpe, input.metrics);
-    else validateSides(content, pair, input.sidesRpe ?? { left: null, right: null }, input.metrics);
-    const result = await this.ready().writer.write((tx) => this.writeFact(tx, input, now, (existing, _drops, mode, stored) => {
+    else if (input.sideDrops !== undefined || input.setType !== "DROP") {
+      validateSides(content, pair, input.sidesRpe ?? { left: null, right: null }, input.metrics, input.sideDrops);
+    }
+    const result = await this.ready().writer.write((tx) => this.writeFact(tx, input, now, (existing, _drops, mode, stored, storedSideDrops) => {
       if (pair === undefined) {
         return { content, rpe: input.rpe, sides: null,
           change: confirmationAfterSave(mode, existing?.confirmedAt != null, content, input.metrics) };
       }
+      const sideDrops = input.sideDrops ?? { left: storedSideDrops.L ?? [], right: storedSideDrops.R ?? [] };
+      validateSides(content, pair, input.sidesRpe ?? { left: stored.L?.rpe ?? null, right: stored.R?.rpe ?? null }, input.metrics, sideDrops);
       const change = sidesAfterSave(mode, { left: stored.L?.confirmedAt != null, right: stored.R?.confirmedAt != null }, pair,
-        input.metrics);
+        input.metrics, input.setType, sideDrops);
       // RPE сторон: указан — он; не указан — прежний сохранённый (правка значений не стирает RPE).
       const rpes = input.sidesRpe ?? { left: stored.L?.rpe ?? null, right: stored.R?.rpe ?? null };
-      return { content, rpe: null, sides: { pair, change, rpes }, change: mergeSides(change) };
+      return { content, rpe: null, sides: { pair, change, rpes, drops: sideDrops }, change: mergeSides(change) };
     }));
     this.publish(input.slot);
     return result;
@@ -543,7 +609,7 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
     const result = await this.ready().writer.write(async (tx) => {
       const session = await this.sessionOf(tx, identity.slot);
       if (session === null || await this.factOf(tx, session.id, identity.plannedSetId) === null) throw new Error("FACT_NOT_FOUND");
-      return this.writeFact(tx, identity, now, (existing, drops, _mode, stored) => {
+      return this.writeFact(tx, identity, now, (existing, drops, _mode, stored, storedSideDrops) => {
         const row = existing as FactRow;
         const content: SetContent = { setType: row.setType, values: valuesOf(row), drops };
         if (row.sided !== 1) {
@@ -553,9 +619,10 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
         if (side === undefined) throw new Error("INVALID_METRIC");
         const pair = { left: stored.L === undefined ? EMPTY_SIDE : valuesOf(stored.L),
           right: stored.R === undefined ? EMPTY_SIDE : valuesOf(stored.R) };
+        const sideDrops = { left: storedSideDrops.L ?? [], right: storedSideDrops.R ?? [] };
         const change = sideTo({ left: stored.L?.confirmedAt != null, right: stored.R?.confirmedAt != null }, pair, side, confirmed,
-          identity.metrics);
-        return { content, rpe: null, sides: { pair, change, rpes: { left: stored.L?.rpe ?? null, right: stored.R?.rpe ?? null } }, change: mergeSides(change) };
+          identity.metrics, row.setType, sideDrops);
+        return { content, rpe: null, sides: { pair, change, rpes: { left: stored.L?.rpe ?? null, right: stored.R?.rpe ?? null }, drops: sideDrops }, change: mergeSides(change) };
       });
     });
     this.publish(identity.slot);
@@ -633,6 +700,8 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
 
   private async deleteSession(tx: SqliteStatementPort, sessionId: string): Promise<void> {
       const facts = `SELECT id FROM training_performed_sets WHERE workspace_id = ? AND session_id = ?`;
+      await tx.run(`DELETE FROM training_performed_side_drops WHERE workspace_id = ? AND set_id IN (${facts})`,
+        [this.workspaceId, this.workspaceId, sessionId]);
       await tx.run(`DELETE FROM training_performed_sides WHERE workspace_id = ? AND set_id IN (${facts})`,
         [this.workspaceId, this.workspaceId, sessionId]);
       await tx.run(`DELETE FROM training_performed_drops WHERE workspace_id = ? AND set_id IN (${facts})`,
@@ -649,23 +718,28 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
         && (fact.extra || exercise.sets.some((set) => set.sourceId === fact.plannedSetId)));
       for (const fact of sourceFacts) {
         const newExtra = fact.extra ? (await tx.first<{ id: string }>(UUID_V4_SQL))?.id : undefined;
+        const targetSet = exercise.sets.find((set) => set.sourceId === fact.plannedSetId);
+        const historyContext = fact.extra ? exercise.extraHistoryContext : targetSet?.historyContext;
         // Тот же вид ID, что у добавленной в дневнике разминки (`extra-<uuid>`).
         const plannedSetId = fact.extra ? (newExtra ? `extra-${newExtra}` : undefined)
-          : exercise.sets.find((set) => set.sourceId === fact.plannedSetId)?.targetId;
+          : targetSet?.targetId;
         if (!plannedSetId || fact.exerciseId !== exercise.exerciseId) throw new Error("WRONG_CLIENT_SCOPE");
         const content = { setType: fact.setType, values: fact.values, drops: fact.drops };
         const pair = fact.sides ? { left: fact.sides.left.values, right: fact.sides.right.values } : null;
         const rpes = fact.sides ? { left: fact.sides.left.rpe, right: fact.sides.right.rpe } : null;
-        if (pair && rpes) validateSides(content, pair, rpes, exercise.metrics);
+        const sideDrops = fact.sides ? { left: fact.sides.left.drops ?? [], right: fact.sides.right.drops ?? [] } : null;
+        if (pair && rpes && sideDrops) validateSides(content, pair, rpes, exercise.metrics, sideDrops);
         else validateContent(content, fact.rpe, exercise.metrics);
         const copied = await this.writeFact(tx, { slot: mapping.target, plannedExerciseId: exercise.targetId,
+          ...(historyContext === undefined ? {} : { historyContext }),
           exerciseId: exercise.exerciseId, plannedSetId, position: fact.position, metrics: exercise.metrics, expectedRevision: null },
         now, () => {
           const mode = confirm ? "AUTO" : "MANUAL";
           if (!pair) return { content, rpe: fact.rpe, sides: null,
             change: confirmationAfterSave(mode, false, content, exercise.metrics) };
-          const change = sidesAfterSave(mode, { left: false, right: false }, pair, exercise.metrics);
-          return { content, rpe: null, sides: { pair, change, rpes: rpes ?? { left: null, right: null } }, change: mergeSides(change) };
+          const dropsBySide = sideDrops ?? { left: [], right: [] };
+          const change = sidesAfterSave(mode, { left: false, right: false }, pair, exercise.metrics, content.setType, dropsBySide);
+          return { content, rpe: null, sides: { pair, change, rpes: rpes ?? { left: null, right: null }, drops: dropsBySide }, change: mergeSides(change) };
         }, false);
         await tx.run("UPDATE training_performed_sets SET origin = 'COPY', extra = ? WHERE workspace_id = ? AND id = ?",
           [fact.extra ? 1 : 0, this.workspaceId, copied.fact.id]);
@@ -810,6 +884,45 @@ export class DevTrainingExecutionRepository implements TrainingExecutionPort, Re
       this.ready();
       return await tx.first<{ found: number }>(`SELECT 1 AS found FROM training_performed_sets
         WHERE workspace_id = ? AND exercise_id = ? LIMIT 1`, [this.workspaceId, exerciseId]) !== null;
+    },
+    previewSides: async (tx: SqliteStatementPort, exerciseId: string) => {
+      this.ready();
+      const row = await tx.first<{ sets: number; dropSets: number }>(`SELECT count(*) AS sets,
+        COALESCE(sum(CASE WHEN set_type = 'DROP' THEN 1 ELSE 0 END), 0) AS dropSets
+        FROM training_performed_sets WHERE workspace_id = ? AND exercise_id = ? AND sided = 0`,
+      [this.workspaceId, exerciseId]);
+      return { sets: row?.sets ?? 0, dropSets: row?.dropSets ?? 0 };
+    },
+    convertToSides: async (tx: SqliteStatementPort, exerciseId: string) => {
+      this.ready();
+      const scope = [this.workspaceId, exerciseId];
+      const slots = await tx.all<{ clientId: string; programId: string }>(`SELECT DISTINCT s.client_id AS clientId,
+        s.program_id AS programId FROM training_performed_sets f JOIN training_sessions s
+        ON s.id = f.session_id AND s.workspace_id = f.workspace_id
+        WHERE f.workspace_id = ? AND f.exercise_id = ? AND f.sided = 0`, scope);
+      await tx.run(`INSERT INTO training_performed_sides (workspace_id, set_id, side, reps, load_grams,
+        duration_sec, distance_m, confirmed_at, rpe)
+        SELECT f.workspace_id, f.id, side.side, f.reps, f.load_grams, f.duration_sec, f.distance_m,
+          f.confirmed_at, f.rpe FROM training_performed_sets f
+        CROSS JOIN (SELECT 'L' AS side UNION ALL SELECT 'R' AS side) side
+        WHERE f.workspace_id = ? AND f.exercise_id = ? AND f.sided = 0`, scope);
+      await tx.run(`INSERT INTO training_performed_side_drops (workspace_id, set_id, side, position,
+        reps, load_grams, duration_sec, distance_m)
+        SELECT d.workspace_id, d.set_id, side.side, d.position, d.reps, d.load_grams,
+          d.duration_sec, d.distance_m FROM training_performed_drops d
+        JOIN training_performed_sets f ON f.id = d.set_id AND f.workspace_id = d.workspace_id
+        CROSS JOIN (SELECT 'L' AS side UNION ALL SELECT 'R' AS side) side
+        WHERE f.workspace_id = ? AND f.exercise_id = ? AND f.sided = 0`, scope);
+      await tx.run(`DELETE FROM training_performed_drops WHERE workspace_id = ? AND set_id IN
+        (SELECT id FROM training_performed_sets WHERE workspace_id = ? AND exercise_id = ? AND sided = 0)`,
+      [this.workspaceId, ...scope]);
+      await tx.run(`UPDATE training_performed_sets SET reps = NULL, load_grams = NULL,
+        duration_sec = NULL, distance_m = NULL, rpe = NULL, sided = 1, revision = revision + 1
+        WHERE workspace_id = ? AND exercise_id = ? AND sided = 0`, scope);
+      return slots;
+    },
+    notifyConverted: (slots: readonly Readonly<{ clientId: string; programId: string }>[]) => {
+      for (const slot of slots) this.publish(slot);
     },
   };
 

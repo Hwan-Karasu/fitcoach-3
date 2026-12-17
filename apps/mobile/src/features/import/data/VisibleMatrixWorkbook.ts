@@ -6,7 +6,7 @@ const planText = (set: TransferSet) => [set.reps === null ? "" : set.repsMax ===
 const metric = (f: TransferFact | undefined, field: keyof TransferValues, factor = 1): string | number | null => {
   if (!f) return null;
   const cell = (v: TransferValues) => v[field] === null ? "" : v[field]! / factor;
-  if (f.sides) return `Л: ${cell(f.sides.left.values)} / П: ${cell(f.sides.right.values)}`;
+  if (f.sides) return `Л: ${[f.sides.left.values, ...(f.sides.left.drops ?? [])].map(cell).join(" → ")} / П: ${[f.sides.right.values, ...(f.sides.right.drops ?? [])].map(cell).join(" → ")}`;
   return f.drops.length ? [f.values, ...f.drops].map(cell).join(" → ") : f.values[field] === null ? null : f.values[field]! / factor;
 };
 
@@ -22,7 +22,8 @@ export function writeVisibleTrainingWorkbook(input: TrainingTransfer): Uint8Arra
       const timed = scope.weeks.some((week) => week.workouts.some((workout) =>
         workout.exercises.some((exercise) => exercise.sets.some(timedValues))
         || sessions.get(JSON.stringify([p.id, week.index, workout.id]))?.facts.some((fact) =>
-          [fact.values, ...fact.drops, ...(fact.sides ? [fact.sides.left.values, fact.sides.right.values] : [])].some(timedValues)
+          [fact.values, ...fact.drops, ...(fact.sides ? [fact.sides.left.values, fact.sides.right.values,
+            ...(fact.sides.left.drops ?? []), ...(fact.sides.right.drops ?? [])] : [])].some(timedValues)
           || value.issues?.some((issue) => issue.scope === "FACT" && issue.targetId === fact.id
             && (issue.field === "durationSec" || issue.field === "distanceM")))));
       const labels = ["План", "Пред.", "Повт.", "Кг", "Дата", ...(timed ? ["Сек", "М"] : [])];

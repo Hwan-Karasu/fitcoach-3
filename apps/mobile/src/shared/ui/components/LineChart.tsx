@@ -29,7 +29,7 @@ type GiftedData = ComponentProps<typeof GiftedLineChart>["data"];
  * подсказка остаётся, пока родитель не сменит `resetKey` (касание вне графика). `onSelect` сообщает о выбранной точке — под графиком можно показать подробности (без касания
  * вызывающий код показывает последнюю). Точки — только реальные наблюдения; пропуски не превращаются в ноль (§48.86.32).
  */
-export function LineChart({ points, format, formatValue, title, accessibilityLabel, onSelect, onTouchInside, resetKey }: Readonly<{
+export function LineChart({ points: observations, format, formatValue, title, accessibilityLabel, onSelect, onTouchInside, resetKey }: Readonly<{
   points: readonly LineChartPoint[];
   /** Подписи шкалы по оси Y (коротко, без единицы). */
   format: (value: number) => string;
@@ -48,19 +48,27 @@ export function LineChart({ points, format, formatValue, title, accessibilityLab
   const colors = palette.tokens;
   const [width, setWidth] = useState(0);
   const lastIndex = useRef(-1);
+  const points = useMemo(() => observations.filter((point) => Number.isFinite(point.value)), [observations]);
   const shownReset = useRef(resetKey);
   if (shownReset.current !== resetKey) { shownReset.current = resetKey; lastIndex.current = -1; }
-  const values = points.map((point) => point.value);
-  const low = values.length === 0 ? 0 : Math.min(...values);
+  const [low, high] = useMemo(() => {
+    let min = points[0]?.value ?? 0;
+    let max = min;
+    for (const point of points) {
+      min = Math.min(min, point.value);
+      max = Math.max(max, point.value);
+    }
+    return [min, max];
+  }, [points]);
   // Данные передаются от минимума, подписи шкалы возвращают смещение: график не прижат к нулю.
-  const step = niceStep((Math.max(...values) - low) / 3);
+  const step = niceStep((high - low) / 3);
   const layout = lineChartLayout(width, points.length, AXIS, PAD);
   const last = points.length - 1;
   const shown = formatValue ?? format;
   // Данные элемента приходят в подсказку как есть — подпись и значение кладутся в сам элемент.
   // Ссылка на `data` стабильна: смена ссылки заставляет библиотеку заново ставить указатель (resetPointerOnDataChange).
   const data = useMemo(() => points.map((point, index) => ({ value: point.value - low, caption: point.caption ?? point.label, real: point.value,
-    dataPointColor: index === last ? colors.accentInk : colors.surface })) as unknown as GiftedData, [points, low, last, colors.accentInk, colors.surface]);
+    hideDataPoint: index !== last })) satisfies GiftedData, [points, low, last]);
   return (
     <View accessible accessibilityLabel={accessibilityLabel} onTouchStart={onTouchInside} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {width > 0 && points.length > 0 ? <GiftedLineChart key={resetKey}
@@ -68,7 +76,7 @@ export function LineChart({ points, format, formatValue, title, accessibilityLab
         width={layout.width}
         height={HEIGHT - PAD} noOfSections={3} maxValue={step * 3} stepValue={step}
         spacing={layout.spacing} initialSpacing={layout.initialSpacing} endSpacing={layout.endSpacing}
-        color={colors.accentInk} thickness={2.5} dataPointsColor={colors.surface} dataPointsRadius={4}
+        color={colors.accentInk} thickness={2.5} dataPointsColor={colors.accentInk} dataPointsRadius={4}
         yAxisLabelWidth={AXIS} yAxisThickness={0} xAxisThickness={1} xAxisColor={colors.border} rulesColor={colors.border}
         yAxisTextStyle={{ color: colors.textMuted, fontSize: 11, fontFamily: fonts.medium }}
         formatYLabel={(label: string) => format(Number(label) + low)} disableScroll isAnimated={false}

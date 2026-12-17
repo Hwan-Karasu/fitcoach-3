@@ -37,3 +37,4 @@ export type { WeekCopyRequest, WeekCopyMode, WeekCopyPort, WeekCopyPreview, Week
 export type { BuilderExcelDraft } from "./domain/BuilderExcelDraft.ts";
 export type { BuilderWorkbookCycle, BuilderWorkbookState } from "./domain/BuilderExcelDraft.ts";
 export type { BuilderWorkbookSavePort, BuilderWorkbookSaveRequest } from "./domain/BuilderWorkbookSave.ts";
+export { historyWeeks, type HistoryWeek } from "./domain/HistoryWeeks.ts";

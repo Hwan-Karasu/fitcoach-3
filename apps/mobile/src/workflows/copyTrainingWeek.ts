@@ -1,6 +1,7 @@
 import type { SqliteStatementPort } from "../shared/db/SqlitePort.ts";
 import type { ExerciseLookupPort, WeekCopyPort, WeekCopyPreview, WeekCopyRequest, WeekPlansParticipant } from "../features/training/plans/public.ts";
 import type { WeekExecutionParticipant, WorkoutCopyMapping, WorkoutExecution, WorkoutSlot } from "../features/training/execution/public.ts";
+import { historyContext } from "../shared/training-transfer/TrainingHistory.ts";
 
 export type TrainingTransaction = <T>(task: (tx: SqliteStatementPort) => Promise<T>) => Promise<T>;
 
@@ -44,11 +45,14 @@ export function createWeekCopyWorkflow(transaction: TrainingTransaction, plans: 
         const mappings: WorkoutCopyMapping[] = copied.source.workouts.map((workout, index) => ({
           source: current.sourceSlots[index]!, target: current.slot(request.targetWeek, copied.target.workouts[index]!.id),
           exercises: workout.exercises.map((exercise, i) => {
-            const target = copied.target.workouts[index]!.exercises[i]!;
+            const targetWorkout = copied.target.workouts[index]!;
+            const target = targetWorkout.exercises[i]!;
             const metrics = lookup?.get(exercise.exerciseId)?.metrics ?? [];
             if (mode !== "PLAN" && metrics.length === 0) throw new Error("EXERCISE_PROFILE_UNAVAILABLE");
             return { sourceId: exercise.id, targetId: target.id, exerciseId: exercise.exerciseId, metrics,
-              sets: exercise.sets.map((set, j) => ({ sourceId: set.id, targetId: target.sets[j]!.id })) };
+              extraHistoryContext: historyContext(copied.target, targetWorkout, target, null),
+              sets: exercise.sets.map((set, j) => ({ sourceId: set.id, targetId: target.sets[j]!.id,
+                historyContext: historyContext(copied.target, targetWorkout, target, target.sets[j]!) })) };
           }),
         }));
         await execution.replace(tx, current.targetSlots, mappings, mode, stamp);

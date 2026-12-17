@@ -9,7 +9,7 @@ import type { DiaryEntry } from "../apps/mobile/src/features/nutrition/domain/Di
 import type { Recipe } from "../apps/mobile/src/features/nutrition/domain/RecipeModel.ts";
 import { savedSnapshot } from "../apps/mobile/src/features/nutrition/domain/SavedMeal.ts";
 
-const food = (id: string, name: string): FoodProduct => ({ id, name, brand: null, unit: "G", amountX10: 1000, kcalX10: 1000, proteinX10: 100, fatX10: 100, carbsX10: 100, revision: 1, archivedAt: null });
+const food = (id: string, name: string): FoodProduct => ({ id, name, brand: null, unit: "G", amountX10: 1000, kcalX100: 10000, proteinX100: 1000, fatX100: 1000, carbsX100: 1000, revision: 1, archivedAt: null });
 const picks = [{ key: "f:a", snapshot: snapshotOfFood(food("a", "Овсянка"), 500) }, { key: "f:b", snapshot: snapshotOfFood(food("b", "Молоко"), 2000) }, { key: "f:c", snapshot: snapshotOfFood(food("c", "Яйцо"), 600) }];
 
 test("порция: десятичная запятая, штуки, повторный выбор и недопустимый черновик", () => {
@@ -33,12 +33,12 @@ test("недавние сгруппированы по целевому слот
   assert.equal(suggested.quantityX10, 1300);
 });
 
-const recipe = (id: string, kcalX10: number | null, minutes: number | null, day: number): Recipe => ({ id, name: id, revision: 1, archivedAt: null, servingsX10: 10, cookedMassX10: 1000,
+const recipe = (id: string, kcalX100: number | null, minutes: number | null, day: number): Recipe => ({ id, name: id, revision: 1, archivedAt: null, servingsX10: 10, cookedMassX10: 1000,
   createdAt: `2026-10-${day}T00:00:00Z`, // Калории неизвестны полностью: без Б/Ж/У их нечем досчитать (ADR-029).
-  ingredients: [{ food: { ...food(id, id), kcalX10, ...(kcalX10 === null ? { proteinX10: null, fatX10: null, carbsX10: null } : {}) }, quantityX10: 1000 }],
+  ingredients: [{ food: { ...food(id, id), kcalX100, ...(kcalX100 === null ? { proteinX100: null, fatX100: null, carbsX100: null } : {}) }, quantityX10: 1000 }],
   details: { prepMinutes: minutes, cookMinutes: 0, categories: [], steps: [], photoUri: null } });
 test("рецепты: границы калорий/времени, unknown и явный ноль, сортировка без мутации", () => {
-  const rows = [recipe("c", 2500, 30, 21), recipe("b", 1000, 15, 20), recipe("a", 0, 0, 19), recipe("z", null, null, 18)];
+  const rows = [recipe("c", 25000, 30, 21), recipe("b", 10000, 15, 20), recipe("a", 0, 0, 19), recipe("z", null, null, 18)];
   assert.deepEqual(browseRecipes(rows, EMPTY_RECIPE_FILTERS, "KCAL_DESC").map((item) => item.id), ["c", "b", "a", "z"]);
   assert.deepEqual(browseRecipes(rows, EMPTY_RECIPE_FILTERS, "OLDEST").map((item) => item.id), ["z", "a", "b", "c"]);
   assert.deepEqual(browseRecipes(rows, { ...EMPTY_RECIPE_FILTERS, calories: "100_250" }, "DEFAULT").map((item) => item.id), ["b"]);
@@ -47,20 +47,20 @@ test("рецепты: границы калорий/времени, unknown и �
   assert.deepEqual(rows.map((item) => item.id), ["c", "b", "a", "z"]);
 });
 test("рецепты: доли макроэнергии по 4/9/4, неизвестный БЖУ исключён только активным фильтром", () => {
-  const high = recipe("high", 100, 0, 20);
-  const unknown = { ...high, id: "unknown", ingredients: [{ ...high.ingredients[0]!, food: { ...high.ingredients[0]!.food, proteinX10: null } }] };
+  const high = recipe("high", 1000, 0, 20);
+  const unknown = { ...high, id: "unknown", ingredients: [{ ...high.ingredients[0]!, food: { ...high.ingredients[0]!.food, proteinX100: null } }] };
   const filters = { ...EMPTY_RECIPE_FILTERS, macros: { ...EMPTY_RECIPE_FILTERS.macros, protein: { min: 20, max: 30 } } };
   assert.equal(browseRecipes([high, unknown], EMPTY_RECIPE_FILTERS, "DEFAULT").length, 2);
   assert.deepEqual(browseRecipes([high, unknown], filters, "DEFAULT").map((item) => item.id), ["high"]);
 });
 test("набор фиксирует локальный override без изменения оригинала; пересчёт массы после сохранения", () => {
   const original = entry("a", "2026-10-20", "BREAKFAST", 1000);
-  const changed = { ...original, override: { baseQuantityX10: 1000, values: { kcalX10: 800, proteinX10: 0, fatX10: null, carbsX10: null } },
-    snapshot: { ...original.snapshot, eaten: { ...original.snapshot.eaten, kcalX10: 800, proteinX10: 0 } } };
+  const changed = { ...original, override: { baseQuantityX10: 1000, values: { kcalX100: 8000, proteinX100: 0, fatX100: null, carbsX100: null } },
+    snapshot: { ...original.snapshot, eaten: { ...original.snapshot.eaten, kcalX100: 8000, proteinX100: 0 } } };
   const frozen = savedSnapshot(changed);
-  assert.equal(frozen.perBasis.kcalX10, 800);
-  assert.equal(frozen.perBasis.proteinX10, 0);
-  assert.equal(original.snapshot.perBasis.kcalX10, 1000);
+  assert.equal(frozen.perBasis.kcalX100, 8000);
+  assert.equal(frozen.perBasis.proteinX100, 0);
+  assert.equal(original.snapshot.perBasis.kcalX100, 10000);
 });
 
 test("NUT-FS-22/24: N позиций × M приёмов = K записей; порядок — по приёмам, внутри приёма — как выбрано", () => {
@@ -87,7 +87,7 @@ test("NUT-FS-24: один приём не требует подтвержден�
 // Ожидаемое — из условий владельца (11.11): свои диапазоны калорий и времени, «подготовка не дольше»; границы включительно.
 // Калории порции: c = 250, b = 100, a = 0, z — неизвестны; время: c = 30, b = 15, a = 0, z — неизвестно.
 test("рецепты: свой диапазон калорий и времени, подготовка не дольше, границы включительно", () => {
-  const rows = [recipe("c", 2500, 30, 21), recipe("b", 1000, 15, 20), recipe("a", 0, 0, 19), recipe("z", null, null, 18)];
+  const rows = [recipe("c", 25000, 30, 21), recipe("b", 10000, 15, 20), recipe("a", 0, 0, 19), recipe("z", null, null, 18)];
   const ids = (filters: Parameters<typeof browseRecipes>[1]) => browseRecipes(rows, filters, "DEFAULT").map((item) => item.id);
   assert.deepEqual(ids({ ...EMPTY_RECIPE_FILTERS, caloriesRange: { min: 100, max: 250 } }), ["b", "c"], "100 и 250 входят");
   assert.deepEqual(ids({ ...EMPTY_RECIPE_FILTERS, caloriesRange: { min: null, max: 99 } }), ["a"], "неизвестные калории не проходят активный фильтр");

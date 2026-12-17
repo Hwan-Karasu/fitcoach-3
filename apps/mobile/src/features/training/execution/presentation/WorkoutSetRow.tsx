@@ -1,12 +1,12 @@
-import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { Check, Gauge, NotebookPen, Plus, X } from "lucide-react-native";
 import { withAlpha } from "../../../../shared/ui/theme/colorAlpha.ts";
 import { usePrototypeTheme } from "../../../../shared/ui/theme/PrototypeThemeProvider.tsx";
 import { type PlannedExercise, type PlannedSet } from "../../plans/public.ts";
 import { DROPS_MAX, EMPTY_VALUES, NOTE_MAX, type ConfirmationMode, type PreviousSet, type SetFact, type SetType, type SetValues, type Side } from "../domain/ExecutionModel.ts";
 import { limitHint, previousPlainValues, previousSides, type SetField } from "../domain/ExecutionRules.ts";
-import { compactValues, compactWithDrops, fieldNames, parseField, planText, rawOf, rpeTone, sanitizeField,
+import { compactValues, compactWithDrops, fieldHeaders, fieldNames, parseField, planText, rawOf, rpeTone, sanitizeField,
   setTypeLabels, setTypeTone } from "./setFormat.ts";
 import { type SetPatch } from "./useWorkoutDiary.ts";
 import { PendingInputWrites } from "../domain/PendingInputWrites.ts";
@@ -15,12 +15,48 @@ import { styles } from "./workoutStyles.ts";
 import { navigationPerformance } from "../../../../shared/diagnostics/NavigationPerformance.ts";
 import { useInputDraft } from "./useInputDraft.ts";
 import { inputLatency } from "../../../../shared/diagnostics/InputLatency.ts";
+import { setTableLayout } from "./setTableLayout.ts";
 
 /** Пауза после последнего нажатия, после которой значение ячейки записывается. */
 const SAVE_DELAY_MS = 700;
 
 type PendingRegistry = PendingInputWrites;
 export type SetTarget = Readonly<{ exercise: PlannedExercise; set: PlannedSet; position: number }>;
+
+const SetColumns = createContext<ReturnType<typeof setTableLayout>>(setTableLayout(0, [], false, 1));
+
+export function WorkoutSetTable({ fields, mode, sided, children }: Readonly<{
+  fields: readonly SetField[]; mode: ConfirmationMode; sided: boolean; children: ReactNode;
+}>) {
+  const { palette: { tokens: colors } } = usePrototypeTheme();
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const columns = useMemo(() => setTableLayout(width, fields, mode === "MANUAL", fontScale), [width, fields, mode, fontScale]);
+  const header = (label: string, columnWidth: number, paddingLeft = 0) => (
+    <Text key={label} style={[styles.head, { color: colors.textMuted, width: columnWidth, paddingLeft }]}>{label}</Text>
+  );
+  const scrollable = columns.width > Math.floor(width);
+  return (
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {width > 0 ? <SetColumns.Provider value={columns}>
+        <ScrollView horizontal scrollEnabled={scrollable} showsHorizontalScrollIndicator={scrollable}
+          keyboardShouldPersistTaps="handled" nestedScrollEnabled style={styles.tableScroll}>
+          <View style={[styles.table, { width: columns.width }]}>
+            <View style={[styles.row, styles.headRow, { columnGap: columns.gap }]}>
+              {header("Сет", columns.marker)}
+              {header("План", columns.plan, sided ? columns.side : 0)}
+              {header("Пред.", columns.previous)}
+              {fields.map((field, index) => header(fieldHeaders[field], columns.values[index]!))}
+              {header("RPE", columns.rpe)}
+              {mode === "MANUAL" ? <View style={{ width: columns.check }} /> : null}
+            </View>
+            {children}
+          </View>
+        </ScrollView>
+      </SetColumns.Provider> : null}
+    </View>
+  );
+}
 
 /**
  * Ячейка фактического значения: свой текст ввода; запись — через паузу после ввода или при уходе фокуса.
@@ -39,6 +75,7 @@ const ValueCell = forwardRef(function ValueCell({ cellKey, field, value, pending
   useEffect(() => { navigationPerformance.mount("ValueCell"); return () => navigationPerformance.unmount("ValueCell"); }, []);
   const { palette } = usePrototypeTheme();
   const colors = palette.tokens;
+  const columns = useContext(SetColumns);
   const raw = rawOf({ ...EMPTY_VALUES, [field]: value }, field);
   const focused = useRef(false);
   const { text, invalid, change } = useInputDraft(cellKey, raw, focused.current || pending.has(cellKey));
@@ -62,32 +99,36 @@ const ValueCell = forwardRef(function ValueCell({ cellKey, field, value, pending
   useEffect(() => () => { if (pending.has(cellKey)) flush(); }, [cellKey, flush, pending]);
 
   return (
-    <TextInput ref={ref} value={text} placeholder="—" placeholderTextColor={colors.textMuted} selectTextOnFocus
-      keyboardType={field === "durationSec" ? "numbers-and-punctuation" : field === "loadGrams" ? "decimal-pad" : "number-pad"}
-      accessibilityLabel={fieldNames[field]} accessibilityHint={invalid ? limitHint(field) : undefined}
-      returnKeyType={onNext === null ? "done" : "next"} submitBehavior={onNext === null ? "blurAndSubmit" : "submit"}
-      onSubmitEditing={() => onNext?.()}
-      onFocus={() => { focused.current = true; }}
-      onBlur={() => { focused.current = false; flush(); }}
-      onChangeText={(typed) => {
-        inputLatency.begin();
-        const next = sanitizeField(field, typed);
-        textRef.current = next;
-        if (timer.current !== null) clearTimeout(timer.current);
-        timer.current = null;
-        const parsed = parseField(field, next);
-        change(next, parsed === "invalid");
-        pending.set(cellKey, async () => {
-          if (parsed === "invalid") return false;
-          if (parsed === valueRef.current) return true;
-          return await commitRef.current(parsed) !== null;
-        });
-        timer.current = setTimeout(flush, SAVE_DELAY_MS);
-        // После регистрации записи: строка проверяет, действительно ли значение ещё ждёт записи (черновик живёт, пока `pending.has`).
-        onDraft(parsed === "invalid" ? undefined : parsed);
-      }}
-      style={[styles.input, { color: colors.textPrimary, backgroundColor: colors.surface,
-        borderColor: invalid ? colors.danger : colors.border }]} />
+    <View style={styles.inputCell}>
+      <View pointerEvents="none" style={[styles.inputSurface, { height: columns.control, marginTop: -columns.control / 2,
+        borderColor: invalid ? colors.danger : colors.border, backgroundColor: colors.surface }]} />
+      <TextInput ref={ref} value={text} placeholder="—" placeholderTextColor={colors.textMuted} selectTextOnFocus
+        underlineColorAndroid="transparent"
+        keyboardType={field === "durationSec" ? "numbers-and-punctuation" : field === "loadGrams" ? "decimal-pad" : "number-pad"}
+        accessibilityLabel={fieldNames[field]} accessibilityHint={invalid ? limitHint(field) : undefined}
+        returnKeyType={onNext === null ? "done" : "next"} submitBehavior={onNext === null ? "blurAndSubmit" : "submit"}
+        onSubmitEditing={() => onNext?.()}
+        onFocus={() => { focused.current = true; }}
+        onBlur={() => { focused.current = false; flush(); }}
+        onChangeText={(typed) => {
+          inputLatency.begin();
+          const next = sanitizeField(field, typed);
+          textRef.current = next;
+          if (timer.current !== null) clearTimeout(timer.current);
+          timer.current = null;
+          const parsed = parseField(field, next);
+          change(next, parsed === "invalid");
+          pending.set(cellKey, async () => {
+            if (parsed === "invalid") return false;
+            if (parsed === valueRef.current) return true;
+            return await commitRef.current(parsed) !== null;
+          });
+          timer.current = setTimeout(flush, SAVE_DELAY_MS);
+          // После регистрации записи: строка проверяет, действительно ли значение ещё ждёт записи (черновик живёт, пока `pending.has`).
+          onDraft(parsed === "invalid" ? undefined : parsed);
+        }}
+        style={[styles.input, { height: columns.touchHeight, color: colors.textPrimary }]} />
+    </View>
   );
 });
 
@@ -168,6 +209,7 @@ export const SetRow = memo(function SetRow({ scopeKey, exercise, set, position, 
 }>) {
   const { palette } = usePrototypeTheme();
   const colors = palette.tokens;
+  const columns = useContext(SetColumns);
   // Цель строки собирается из примитивов и неизменных объектов: пропсы строки стабильны, memo срабатывает.
   navigationPerformance.render("SetRow");
   const target = useMemo<SetTarget>(() => ({ exercise, set, position }), [exercise, set, position]);
@@ -213,132 +255,180 @@ export const SetRow = memo(function SetRow({ scopeKey, exercise, set, position, 
   const marker = number === null ? "Р" : String(number);
   const background = tone !== null ? withAlpha(tone, confirmed ? 0.3 : 0.14)
     : confirmed ? withAlpha(colors.success, 0.14) : colors.surfaceRaised;
-  const manualSpacer = mode === "MANUAL" ? <View style={styles.side} /> : null;
   const inputs = useRef(new Map<string, TextInput | null>()).current;
+  const actual = (width: number, child: ReactNode, key?: SetField) => <View key={key} style={{ width }}>{child}</View>;
+  const manualSpacer = mode === "MANUAL" ? <View style={{ width: columns.check }} /> : null;
+  const rowStyle = [styles.row, { columnGap: columns.gap, minHeight: columns.touchHeight }];
   /** Ячейки одной строки (подход, сторона или мини-сет) с переходом «Далее» слева направо. */
   const cells = (prefix: string, valueOf: (field: SetField) => number | null, commit: (field: SetField, value: number | null) => Promise<unknown>) =>
     fields.map((field, index) => {
       const next = fields[index + 1];
-      return (
-        <ValueCell key={field} ref={(node) => { inputs.set(`${prefix}:${field}`, node); }} cellKey={`${scopeKey}|${prefix}:${field}`}
+      return actual(columns.values[index]!,
+        <ValueCell ref={(node) => { inputs.set(`${prefix}:${field}`, node); }} cellKey={`${scopeKey}|${prefix}:${field}`}
           field={field} value={valueOf(field)} pending={pending}
           onNext={next === undefined ? null : () => inputs.get(`${prefix}:${next}`)?.focus()}
-          onCommit={(value) => commit(field, value)} onDraft={(value) => onDraft(prefix, field, value)} />
-      );
+          onCommit={(value) => commit(field, value)} onDraft={(value) => onDraft(prefix, field, value)} />, field);
     });
   // §48.80: одна засчитанная сторона — подход частично выполнен (номер подсвечен наполовину).
   const partial = sided && confirmed && shown.left !== shown.right;
   const full = confirmed && !partial;
-  const sideRow = (side: Side) => {
+  const sideValues = (side: Side) => {
     const sideFact = side === "L" ? fact?.sides?.left : fact?.sides?.right;
+    return cells(`${set.id}:${side}`, (field) => sideFact?.values[field] ?? null,
+      (field, value) => onSave(target, { side: { side, fields: { [field]: value } } }));
+  };
+  const sideLabel = (side: Side) => {
     const done = side === "L" ? shown.left : shown.right;
-    return <>
+    return <View style={[styles.sidePosition, { left: -columns.plan - columns.gap, width: columns.side }]}>
       <Text accessibilityLabel={`${side === "L" ? "Левая" : "Правая"} сторона${done ? ", выполнена" : ""}`}
         style={[styles.sideLabel, { color: done ? colors.success : colors.textSecondary }]}>{side === "L" ? "Л" : "П"}</Text>
-      {cells(`${set.id}:${side}`, (field) => sideFact?.values[field] ?? null,
-        (field, value) => onSave(target, { side: { side, fields: { [field]: value } } }))}
-    </>;
+    </View>;
   };
-  const sideCheck = (side: Side) => {
-    const done = side === "L" ? shown.left : shown.right;
-    const saving = confirming.includes(side);
-    return (
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done, busy: saving }} hitSlop={6} disabled={saving}
-        accessibilityLabel={`${side === "L" ? "Левая" : "Правая"} сторона: ${done ? "снять отметку" : "отметить выполненной"}`}
+  const checkCell = (side?: Side) => {
+    if (mode !== "MANUAL") return null;
+    const done = side === "L" ? shown.left : side === "R" ? shown.right : confirmed;
+    const saving = confirming.includes(side ?? "S");
+    const label = side === undefined ? (done ? "Снять отметку выполнения" : "Отметить подход выполненным")
+      : `${side === "L" ? "Левая" : "Правая"} сторона: ${done ? "снять отметку" : "отметить выполненной"}`;
+    return actual(columns.check,
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done, busy: saving }} disabled={saving}
+        accessibilityLabel={label}
         onPress={() => onToggle(target, !done, side)}
-        style={[styles.check, saving && styles.dim, { borderColor: done ? colors.success : colors.border, backgroundColor: done ? colors.success : colors.surface }]}>
-        <Check size={18} color={done ? colors.canvas : colors.border} strokeWidth={2.4} />
-      </Pressable>
-    );
+        style={[styles.cellTarget, saving && styles.dim, { minHeight: columns.touchHeight }]}>
+        <View style={[styles.controlSurface, { height: columns.control, borderColor: done ? colors.success : colors.border,
+          backgroundColor: done ? colors.success : colors.surface }]}>
+          <Check size={18} color={done ? colors.canvas : colors.border} strokeWidth={2.4} />
+        </View>
+      </Pressable>);
   };
   /** Ячейка RPE: у обычного подхода — общий, у одностороннего — своя у каждой стороны (левая — в строке «Л», правая — в строке «П»). */
-  const rpeCell = (value: number | null | undefined, label: string, side?: Side) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={value ? `RPE ${label} ${value}. Изменить` : `Указать RPE ${label}`} hitSlop={6}
-      onPress={() => onPickRpe(target, side)} style={styles.side}>
+  const rpeCell = (value: number | null | undefined, label: string, side?: Side) => actual(columns.rpe,
+    <Pressable accessibilityRole="button" accessibilityLabel={value ? `RPE ${label} ${value}. Изменить` : `Указать RPE ${label}`}
+      onPress={() => onPickRpe(target, side)} style={[styles.cellTarget, { minHeight: columns.touchHeight }]}>
       {value ? <Text style={[styles.rpeText, { color: rpeTone(value, colors) }]}>{value}</Text>
         : <Gauge size={20} color={colors.textMuted} strokeWidth={1.8} />}
     </Pressable>
   );
   const sidesPrevious = sided && previous !== undefined ? previousSides(previous) : null;
-  // Буква стороны — только у существующего прошлого значения; где прошлого нет, плашка — просто «—» (и слева, и справа).
-  const sideText = (letter: "Л" | "П", value: SetValues | null | undefined) => value === null || value === undefined ? "—" : `${letter} ${compactValues(value, fields)}`;
-  const previousText = sided ? sideText("Л", sidesPrevious?.left) : previous === undefined ? "—"
+  const sideText = (value: SetValues | null | undefined) => value == null ? "—" : compactValues(value, fields);
+  const previousText = previous === undefined ? "—"
     : previous.sides !== null ? compactValues(previousPlainValues(previous), fields)
       : compactWithDrops(previous.values, previous.drops, fields);
   /** Плашка «Пред.» — нажатие переносит прошлый результат в эту ячейку (подход, сторону или мини-сет). */
   const previousChip = (text: string, label: string, onTransfer: (() => void) | null) => (
-    <Pressable accessibilityRole="button" disabled={onTransfer === null} hitSlop={6}
-      style={({ pressed }) => [styles.previous, onTransfer === null ? null : [styles.previousChip, {
-        borderColor: withAlpha(colors.accentInk, 0.45), backgroundColor: withAlpha(colors.accentInk, pressed ? 0.22 : 0.1) }]]}
+    <Pressable accessibilityRole="button" disabled={onTransfer === null}
+      style={[styles.cellTarget, { minHeight: columns.touchHeight }]}
       accessibilityLabel={onTransfer === null ? "Прошлого результата нет" : `${label} ${text}`}
-      onPress={() => onTransfer?.()}>
-      <Text style={[styles.previousText, { color: onTransfer === null ? colors.textMuted : colors.accentInk }]} numberOfLines={1}
-        adjustsFontSizeToFit minimumFontScale={0.85}>
-        {text}
-      </Text>
+      onPress={onTransfer ?? undefined}>
+      {({ pressed }) => (
+        <View style={[styles.previousSurface, { minHeight: columns.control }, onTransfer === null ? null : {
+          borderWidth: 1, borderColor: withAlpha(colors.accentInk, 0.45),
+          backgroundColor: withAlpha(colors.accentInk, pressed ? 0.22 : 0.1),
+        }]}>
+          <Text style={[styles.previousText, { color: onTransfer === null ? colors.textMuted : colors.accentInk }]}>{text}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+  const resultRow = (previousCell: ReactNode, values: ReactNode, controls: ReactNode, side?: Side) => (
+    <View style={rowStyle}>
+      {side === undefined ? null : sideLabel(side)}
+      <View style={{ width: columns.previous }}>{previousCell}</View>
+      {values}
+      {controls}
+    </View>
+  );
+  const dropRow = (key: string, previousCell: ReactNode, values: ReactNode, controls: ReactNode, side?: Side) => (
+    <View key={key} style={rowStyle}>
+      <View style={{ width: columns.marker + columns.plan + columns.gap }} />
+      {resultRow(previousCell, values, controls, side)}
+    </View>
+  );
+  const sideResultRow = (side: Side) => {
+    const left = side === "L";
+    const old = left ? sidesPrevious?.left : sidesPrevious?.right;
+    const sideFact = left ? fact?.sides?.left : fact?.sides?.right;
+    const label = left ? "левой стороны" : "правой стороны";
+    return resultRow(
+      previousChip(sideText(old), `Перенести прошлый результат ${label}`, old ? () => {
+        onSave(target, {
+          sidesFrom: { left: left ? old : null, right: left ? null : old },
+          sideDrops: type === "DROP" ? { side, values: previous?.sides === null ? previous.drops
+            : (left ? previous?.sideDrops?.left : previous?.sideDrops?.right) ?? [] } : undefined,
+        });
+      } : null),
+      sideValues(side), <>{rpeCell(sideFact?.rpe, label, side)}{checkCell(side)}</>, side);
+  };
+  const markerCell = (
+    <Pressable accessibilityRole="button" onPress={() => onPickType(target)}
+      accessibilityLabel={`Подход ${marker}, ${setTypeLabels[type].toLowerCase()}${full ? ", выполнен" : partial ? ", выполнен частично" : ""}. Сменить тип`}
+      style={[styles.cellTarget, { minHeight: columns.touchHeight }]}>
+      <View style={[styles.controlSurface, { height: columns.control, borderColor: confirmed ? colors.success : tone ?? colors.border,
+        backgroundColor: full ? colors.success : partial ? withAlpha(colors.success, 0.35) : colors.surface }]}>
+        <Text style={[styles.markerText, { color: full ? colors.canvas : tone ?? colors.textPrimary }]}>{marker}</Text>
+      </View>
     </Pressable>
   );
   return (
     <View style={[styles.block, { backgroundColor: background }]}>
-      <View style={styles.row}>
-        <Pressable accessibilityRole="button" hitSlop={6} onPress={() => onPickType(target)}
-          accessibilityLabel={`Подход ${marker}, ${setTypeLabels[type].toLowerCase()}${full ? ", выполнен" : partial ? ", выполнен частично" : ""}. Сменить тип`}
-          style={[styles.marker, { borderColor: confirmed ? colors.success : tone ?? colors.border,
-            backgroundColor: full ? colors.success : partial ? withAlpha(colors.success, 0.35) : colors.surface }]}>
-          <Text style={[styles.markerText, { color: full ? colors.canvas : tone ?? colors.textPrimary }]}>{marker}</Text>
-        </Pressable>
-        <Text style={[styles.plan, { color: colors.textSecondary }]} numberOfLines={1}>{number === null ? "—" : planText(set, fields)}</Text>
-        {/* «Пред.» — кнопка-плашка (UI-OWN-037): нажатие переносит прошлый результат в подход; у сторон и мини-сетов — своя плашка. */}
-        {previousChip(previousText, "Перенести прошлый результат", previous === undefined || (sided && !sidesPrevious?.left) ? null : () => {
-          if (sided) { onSave(target, { sidesFrom: { left: sidesPrevious!.left, right: null } }); return; }
-          const values = previousPlainValues(previous);
-          onSave(target, type === "DROP" && previous.sides === null ? { fields: values, drops: previous.drops } : { fields: values });
-        })}
-        {sided ? sideRow("L") : cells(set.id, (field) => fact?.values[field] ?? null,
-          (field, value) => onSave(target, { fields: { [field]: value } }))}
-        {sided ? rpeCell(fact?.sides?.left.rpe, "левой стороны", "L") : rpeCell(fact?.rpe, "подхода")}
-        {mode === "MANUAL" && sided ? sideCheck("L") : null}
-        {mode === "MANUAL" && !sided ? (
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: confirmed, busy: confirming.includes("S") }}
-            accessibilityLabel={confirmed ? "Снять отметку выполнения" : "Отметить подход выполненным"} hitSlop={6}
-            disabled={confirming.includes("S")} onPress={() => onToggle(target, !confirmed)}
-            style={[styles.check, confirming.includes("S") && styles.dim, { borderColor: confirmed ? colors.success : colors.border,
-              backgroundColor: confirmed ? colors.success : colors.surface }]}>
-            <Check size={18} color={confirmed ? colors.canvas : colors.border} strokeWidth={2.4} />
-          </Pressable>
-        ) : null}
-      </View>
-      {sided ? (
-        <View style={styles.row}>
-          <View style={styles.markerSpace} />
-          <View style={styles.plan} />
-          {previousChip(sideText("П", sidesPrevious?.right), "Перенести прошлый результат правой стороны",
-            sidesPrevious?.right ? () => onSave(target, { sidesFrom: { left: null, right: sidesPrevious.right } }) : null)}
-          {sideRow("R")}
-          {rpeCell(fact?.sides?.right.rpe, "правой стороны", "R")}
-          {mode === "MANUAL" ? sideCheck("R") : null}
+      <View style={rowStyle}>
+        <View style={{ width: columns.marker }}>{markerCell}</View>
+        <Text style={[styles.plan, { color: colors.textSecondary, width: columns.plan, paddingLeft: sided ? columns.side : 0 }]}>
+          {number === null ? "—" : planText(set, fields)}
+        </Text>
+        <View style={styles.resultRows}>
+          {sided ? <>{sideResultRow("L")}{sideResultRow("R")}</> : resultRow(
+            previousChip(previousText, "Перенести прошлый результат", previous === undefined ? null : () => {
+              const values = previousPlainValues(previous);
+              onSave(target, type === "DROP" && previous.sides === null ? { fields: values, drops: previous.drops } : { fields: values });
+            }),
+            cells(set.id, (field) => fact?.values[field] ?? null, (field, value) => onSave(target, { fields: { [field]: value } })),
+            <>{rpeCell(fact?.rpe, "подхода")}{checkCell()}</>)}
         </View>
-      ) : null}
-      {type === "DROP" ? <>
-        {drops.map((drop, index) => (
-          <View key={`drop-${index}`} style={styles.row}>
-            <View style={styles.markerSpace} />
-            <View style={styles.plan} />
-            {previousChip(`↳ ${index + 2}  ${previous?.drops[index] === undefined ? "—" : compactValues(previous.drops[index]!, fields)}`,
+      </View>
+      {type === "DROP" && sided ? (["L", "R"] as const).map((side) => {
+        const sideDrops = side === "L" ? fact?.sides?.left.drops ?? [] : fact?.sides?.right.drops ?? [];
+        const previousSide = side === "L" ? sidesPrevious?.left : sidesPrevious?.right;
+        const oldDrops = previousSide === null || previousSide === undefined ? [] : previous?.sides === null ? previous.drops
+          : side === "L" ? previous?.sideDrops?.left ?? [] : previous?.sideDrops?.right ?? [];
+        const sideConfirmed = side === "L" ? shown.left : shown.right;
+        return <View key={`side-drops-${side}`}>
+          {sideDrops.map((drop, index) => dropRow(`${side}-${index}`,
+            previousChip(`↳ ${index + 2}  ${sideText(oldDrops[index])}`,
+              `Перенести прошлый мини-сет ${index + 2} ${side === "L" ? "левой" : "правой"} стороны`,
+              oldDrops[index] ? () => onSave(target, { sideDrop: { side, index, fields: oldDrops[index]! } }) : null),
+            cells(`${set.id}:${side}:d${index}`, (field) => drop[field],
+              (field, value) => onSave(target, { sideDrop: { side, index, fields: { [field]: value } } })),
+            <>{actual(columns.rpe, <Pressable accessibilityRole="button" accessibilityLabel={`Убрать мини-сет ${index + 2} ${side === "L" ? "левой" : "правой"} стороны`}
+              disabled={sideConfirmed || sideDrops.length <= 1} style={[styles.cellTarget, { minHeight: columns.touchHeight }, (sideConfirmed || sideDrops.length <= 1) && styles.dim]}
+              onPress={() => onSave(target, { sideDrops: { side, values: sideDrops.filter((_, item) => item !== index) } })}>
+              <X size={18} color={colors.danger} strokeWidth={2} />
+            </Pressable>)}{manualSpacer}</>, side))}
+          <View style={rowStyle}><View style={{ width: columns.marker }} />
+            <Pressable accessibilityRole="button" disabled={sideConfirmed || sideDrops.length >= DROPS_MAX}
+              accessibilityLabel={`Добавить мини-сет ${side === "L" ? "левой" : "правой"} стороны`}
+              onPress={() => onSave(target, { sideDrops: { side, values: [...sideDrops, EMPTY_VALUES] } })}
+              style={[styles.addDrop, { borderColor: tone ?? colors.border }, (sideConfirmed || sideDrops.length >= DROPS_MAX) && styles.dim]}>
+              <Plus size={16} color={colors.accentInk} strokeWidth={2.2} />
+              <Text style={[styles.addDropText, { color: colors.accentInk }]}>Мини-сет {side === "L" ? "Л" : "П"}</Text>
+            </Pressable>
+          </View>
+        </View>;
+      }) : null}
+      {type === "DROP" && !sided ? <>
+        {drops.map((drop, index) => dropRow(`drop-${index}`,
+            previousChip(`↳ ${index + 2}  ${sideText(previous?.drops[index])}`,
               `Перенести прошлый мини-сет ${index + 2}`,
-              previous?.drops[index] === undefined ? null : () => onSave(target, { drop: { index, fields: previous.drops[index]! } }))}
-            {cells(`${set.id}:d${index}`, (field) => drop[field],
-              (field, value) => onSave(target, { drop: { index, fields: { [field]: value } } }))}
-            <Pressable accessibilityRole="button" accessibilityLabel={`Убрать мини-сет ${index + 2}`} hitSlop={6}
-              disabled={confirmed || drops.length <= 1} style={[styles.side, (confirmed || drops.length <= 1) && styles.dim]}
+              previous?.drops[index] === undefined ? null : () => onSave(target, { drop: { index, fields: previous.drops[index]! } })),
+            cells(`${set.id}:d${index}`, (field) => drop[field],
+              (field, value) => onSave(target, { drop: { index, fields: { [field]: value } } })),
+            <>{actual(columns.rpe, <Pressable accessibilityRole="button" accessibilityLabel={`Убрать мини-сет ${index + 2}`}
+              disabled={confirmed || drops.length <= 1} style={[styles.cellTarget, { minHeight: columns.touchHeight }, (confirmed || drops.length <= 1) && styles.dim]}
               onPress={() => onSave(target, { drops: drops.filter((_, item) => item !== index) })}>
               <X size={18} color={colors.danger} strokeWidth={2} />
-            </Pressable>
-            {manualSpacer}
-          </View>
-        ))}
-        <View style={styles.row}>
-          <View style={styles.markerSpace} />
+            </Pressable>)}{manualSpacer}</>))}
+        <View style={rowStyle}>
+          <View style={{ width: columns.marker }} />
           <Pressable accessibilityRole="button" disabled={confirmed || drops.length >= DROPS_MAX}
             accessibilityLabel="Добавить мини-сет"
             accessibilityHint={confirmed ? "Подход выполнен — сначала снимите выполнение" : undefined}

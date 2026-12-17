@@ -17,7 +17,8 @@ export async function importHistoricalFixture(source: DatabaseSync, catalog: rea
   const db = new DatabaseSync(":memory:");
   const port = nodeSqlitePort(db);
   const writer = new WriterCoordinator(port);
-  for (const owner of DEV_SCHEMA_OWNERS) await runMigrations(writer, owner.chain, owner.ledger);
+  for (const owner of DEV_SCHEMA_OWNERS) await runMigrations(writer, owner.owner === "nutrition" ? owner.chain.slice(0, 2) : owner.chain, owner.ledger);
   await importLegacyDevData({ writer, reader: port }, nodeSqlitePort(source));
+  for (const owner of DEV_SCHEMA_OWNERS) await runMigrations(writer, owner.chain, owner.ledger);
   return { db, shared: new SharedSqliteDatabase(async () => port) };
 }

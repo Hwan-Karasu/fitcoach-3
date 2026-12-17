@@ -8,7 +8,7 @@ import type { MeasurementRepositoryPort } from "../../measurements/public.ts";
 import type { EatenEntry } from "../domain/DiaryModel.ts";
 import { corridorsForDate, homeAdjustmentFor } from "../domain/HomeMacroTargets.ts";
 import type { DateSpan } from "../domain/MetricPeriods.ts";
-import { averageTargetX10, computeNutritionStats, weeklyAverages } from "../domain/NutritionStats.ts";
+import { averageTargetX100, computeNutritionStats, weeklyAverages } from "../domain/NutritionStats.ts";
 import type { NutritionCalcPort } from "../domain/NutritionCalcPort.ts";
 import type { NutritionDiaryPort } from "../domain/NutritionDiaryPort.ts";
 import type { NutritionTargetsPort } from "../domain/NutritionTargetsPort.ts";
@@ -83,13 +83,13 @@ export function MealMacroStats({ clientId, body, span, diary, targets, calc, mea
       <View style={styles.metricRow}>
         {TARGET_METRICS.map((metric) => {
           const item = stats.metrics[metric];
-          const target = averageTargetX10(stats.days, metric);
-          const ratio = item.averageX10 === null || target === null || target <= 0 ? null : item.averageX10 / target;
+          const target = averageTargetX100(stats.days, metric);
+          const ratio = item.averageX100 === null || target === null || target <= 0 ? null : item.averageX100 / target;
           return (
             <MacroGlass key={metric} color={macroColors[metric]} ratio={ratio ?? NO_TARGET_LEVEL[metric]}>
-              <View accessible accessibilityLabel={`${metricLabels[metric]}: в среднем ${item.averageX10 === null ? "нет данных" : `${wholeText(item.averageX10)} ${unitOf[metric]}`}, ${target === null ? "цели нет" : `цель ${wholeText(target)}${ratio !== null && ratio > 1 ? ", выше цели" : ""}`}`} style={styles.metricBody}>
+              <View accessible accessibilityLabel={`${metricLabels[metric]}: в среднем ${item.averageX100 === null ? "нет данных" : `${wholeText(item.averageX100)} ${unitOf[metric]}`}, ${target === null ? "цели нет" : `цель ${wholeText(target)}${ratio !== null && ratio > 1 ? ", выше цели" : ""}`}`} style={styles.metricBody}>
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.metricTitle, { color: macroColors[metric] }]}>{metricLabels[metric]}</Text>
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.metricValue, { color: macroColors[metric] }]}>{item.averageX10 === null ? "—" : wholeText(item.averageX10)}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.metricValue, { color: macroColors[metric] }]}>{item.averageX100 === null ? "—" : wholeText(item.averageX100)}</Text>
                 <Text style={[styles.meta, { color: colors.textSecondary }]}>{unitOf[metric]}</Text>
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.meta, { color: colors.textSecondary }]}>{item.compared === 0 ? "цели нет" : `${item.inRange} из ${item.compared}`}</Text>
               </View>
@@ -100,7 +100,7 @@ export function MealMacroStats({ clientId, body, span, diary, targets, calc, mea
       <View style={[styles.card, { backgroundColor: colors.surface }]}>
         <Text style={[styles.heading, { color: colors.textPrimary }]}>{`${metricLabels[chartMetric]} по дням`}</Text>
         <SegmentedControl compact items={TARGET_METRICS.map((metric) => ({ id: metric, label: metricLabels[metric] }))} selectedId={chartMetric} onSelect={setChartMetric} />
-        <BarChart color={macroColors[chartMetric]} items={stats.days.map((day) => ({ key: day.localDate, label: shortDate(day.localDate), value: day.valuesX10[chartMetric] === null ? null : Math.round(day.valuesX10[chartMetric]! / 10) }))}
+        <BarChart color={macroColors[chartMetric]} items={stats.days.map((day) => ({ key: day.localDate, label: shortDate(day.localDate), value: day.valuesX100[chartMetric] === null ? null : Math.round(day.valuesX100[chartMetric]! / 100) }))}
           format={(value) => `${Math.round(value)} ${unitOf[chartMetric]}`} accessibilityLabel={`${metricLabels[chartMetric]} по дням, ${stats.accountedDays} дней с записями`} onPressItem={(item) => onOpenDay(item.key)} />
       </View>
       {weekGroups.length > 1 ? <WeeklyAveragesCard weeks={weekGroups} /> : null}

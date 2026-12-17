@@ -10,7 +10,8 @@ const filled = (values: TransferValues) => values.reps !== null || values.loadGr
 
 export function hasRecord(session: Pick<TransferSession, "facts">): boolean {
   return session.facts.some((fact) => filled(fact.values) || fact.drops.some(filled)
-    || (fact.sides !== null && (filled(fact.sides.left.values) || filled(fact.sides.right.values))));
+    || (fact.sides !== null && (filled(fact.sides.left.values) || filled(fact.sides.right.values)
+      || (fact.sides.left.drops ?? []).some(filled) || (fact.sides.right.drops ?? []).some(filled))));
 }
 
 export interface SettledSessions {

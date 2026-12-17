@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.fitcoach.v3.ocrbench.NativeOcrBenchmarkActivity"
+                  android:exported="true" />
+    </application>
+</manifest>

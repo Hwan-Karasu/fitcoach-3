@@ -1,3 +1,5 @@
+import { DEFAULT_HISTORY_MODE, PROGRAM_HISTORY_MODES, type ProgramHistoryMode } from "../../../../shared/training-transfer/TrainingHistory.ts";
+import { historyWeeks } from "../domain/HistoryWeeks.ts";
 import { runMigrations } from "../../../../shared/db/MigrationRunner.ts";
 import { SharedSqliteDatabase } from "../../../../shared/db/SharedSqliteDatabase.ts";
 import { UUID_V4_BATCH_SQL, UUID_V4_SQL } from "../../../../shared/db/SqlIds.ts";
@@ -82,15 +84,17 @@ function assertWeek(title: string, workouts: readonly PlannedWorkout[]): void {
   assertStructure({ title, plan: { weeks: 1, workouts } });
 }
 
-type ProgramRow = Readonly<{ id: string; kind: TrainingProgram["kind"]; title: string; revision: number; createdAt: string }>;
+type ProgramRow = Readonly<{ id: string; kind: TrainingProgram["kind"]; title: string; revision: number; createdAt: string;
+  historyMode: ProgramHistoryMode | null }>;
 
 async function programById(tx: SqliteStatementPort, workspaceId: string, id: string): Promise<TrainingProgram> {
-  const row = await tx.first<ProgramRow>(`SELECT id, kind, title, revision, created_at AS createdAt
+  const row = await tx.first<ProgramRow>(`SELECT id, kind, title, revision, created_at AS createdAt, history_mode AS historyMode
     FROM training_programs WHERE workspace_id = ? AND id = ?`, [workspaceId, id]);
   if (row === null) throw new Error("TARGET_NOT_FOUND");
   const members = await tx.all<{ clientId: string }>(`SELECT client_id AS clientId FROM training_program_members
     WHERE workspace_id = ? AND program_id = ? ORDER BY joined_at, rowid`, [workspaceId, id]);
-  return { ...row, memberClientIds: members.map((member) => member.clientId) };
+  const { historyMode, ...program } = row;
+  return { ...program, ...(historyMode === null ? {} : { historyMode }), memberClientIds: members.map((member) => member.clientId) };
 }
 
 async function membership(tx: SqliteStatementPort, workspaceId: string, clientId: string, programId: string):
@@ -608,6 +612,19 @@ export class DevTrainingPlansRepository implements TrainingPlansRepositoryPort {
     return saved;
   }
 
+  async setHistoryMode(clientId: string, programId: string, mode: ProgramHistoryMode): Promise<void> {
+    if (!PROGRAM_HISTORY_MODES.includes(mode)) throw new Error("INVALID_HISTORY_MODE");
+    const updated = await this.ready().writer.write(async (tx) => {
+      await membership(tx, this.workspaceId, clientId, programId);
+      const program = await programById(tx, this.workspaceId, programId);
+      if ((program.historyMode ?? DEFAULT_HISTORY_MODE) === mode) return [];
+      await tx.run("UPDATE training_programs SET history_mode = ? WHERE workspace_id = ? AND id = ?",
+        [mode, this.workspaceId, programId]);
+      return program.memberClientIds;
+    });
+    if (updated.length > 0) this.publish({ clientIds: updated, historyOnly: true });
+  }
+
   async findWorkout(clientId: string, programId: string, plannedWorkoutId: string, weekIndex?: number) {
     const { connection } = this.ready();
     const program = await this.getProgram(clientId, programId);
@@ -617,7 +634,7 @@ export class DevTrainingPlansRepository implements TrainingPlansRepositoryPort {
       const workout = weeks.find((week) => week.index === weekIndex)?.workouts.find((item) => item.id === plannedWorkoutId);
       const previousWorkout = weekIndex <= 1 ? null : weeks.find((week) => week.index === weekIndex - 1)
         ?.workouts.find((item) => item.id === plannedWorkoutId) ?? null;
-      return workout ? { program, workout, previousWorkout } : null;
+      return workout ? { program, workout, previousWorkout, historyWeeks: historyWeeks([], weeks) } : null;
     }
     if (program.kind === "PERIODIZED") {
       const plan = await this.getPeriodizedPlan(clientId, programId);
@@ -629,7 +646,8 @@ export class DevTrainingPlansRepository implements TrainingPlansRepositoryPort {
       if (workout === undefined || plan === null) return null;
       const previous = weekIndex === undefined || weekIndex <= 1 ? [] : cycle?.weeks.find((week) => week.index === weekIndex - 1)
         ?.workouts.filter((item) => (item.lineageId ?? item.id) === (workout.lineageId ?? workout.id)) ?? [];
-      return { program: plan.program, workout, previousWorkout: previous.length === 1 ? previous[0]! : null };
+      return { program: plan.program, workout, previousWorkout: previous.length === 1 ? previous[0]! : null,
+        historyWeeks: historyWeeks(plan.mesocycles) };
     }
     // Simple program without an explicit week (navigation): read its base workout.
     const row = await connection.first<{ weekId: string | null }>(`SELECT w.week_id AS weekId FROM training_workouts w

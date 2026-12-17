@@ -144,7 +144,7 @@ function DayPlate({ label, value, disabled = false, hint, onPress, onChart }: Re
   );
 }
 
-const midpoint = (range: Readonly<{ minX10: number; maxX10: number }>) => (range.minX10 + range.maxX10) / 2;
+const midpoint = (range: Readonly<{ minX100: number; maxX100: number }>) => (range.minX100 + range.maxX100) / 2;
 
 /**
  * Блоки питания на главной клиента (UX 2.0, §49.5.4, AUD-05): «Данные дня» (вес, шаги, тренировка; суточный ориентир с поправкой по динамике веса за 7 дней) и «КБЖУ» (ориентир, кольцо
@@ -220,10 +220,10 @@ export function NutritionHomeCards({ clientId, body, diary, targets, calc, measu
   const liveKcal = liveTarget?.kcal ?? null;
   const kcalRange = rangeText(liveKcal);
   const orientText = liveTarget !== null ? kcalRange : (guide === null ? null : String(guide));
-  const orientMiddle = liveTarget !== null ? (liveKcal === null ? null : midpoint(liveKcal) / 10) : guide;
+  const orientMiddle = liveTarget !== null ? (liveKcal === null ? null : midpoint(liveKcal) / 100) : guide;
   const eaten = (metric: "kcal" | "protein" | "fat" | "carbs"): number | null => (recorded ? data.summary.totals[NUTRIENT_OF[metric]] : null);
-  const eatenKcalX10 = eaten("kcal");
-  const fraction = eatenKcalX10 === null || orientMiddle === null || orientMiddle <= 0 ? null : eatenKcalX10 / 10 / orientMiddle;
+  const eatenKcalX100 = eaten("kcal");
+  const fraction = eatenKcalX100 === null || orientMiddle === null || orientMiddle <= 0 ? null : eatenKcalX100 / 100 / orientMiddle;
   /** Дуга делится по калориям съеденных белков, жиров и углеводов (4/9/4). */
   const segments = (["protein", "fat", "carbs"] as const).map((metric) => ({ weight: (eaten(metric) ?? 0) * KCAL_PER_G[metric], color: macroColors[metric] }));
   /** Съедено Б/Ж/У для полос: день не загрузился — «нет данных», еды нет — 0. */

@@ -166,8 +166,8 @@ export function createRosterOverviewSource(ports: Readonly<{
             metrics.push({ id: metricId, value: point?.kind === "VALUE" ? `${formatDecimal(point.measurement.valueX100)} ${unit}` : null });
           }
           if (selected.has("calories")) {
-            const total = entries && entries.length > 0 ? ports.sumNutrients?.(entries.map((row) => row.snapshot.eaten)).kcalX10 : null;
-            metrics.push({ id: "calories", value: total === null || total === undefined ? null : `${Math.round(total / 10)} ккал` });
+            const total = entries && entries.length > 0 ? ports.sumNutrients?.(entries.map((row) => row.snapshot.eaten)).kcalX100 : null;
+            metrics.push({ id: "calories", value: total === null || total === undefined ? null : `${Math.round(total / 100)} ккал` });
           }
           if (selected.has("steps")) metrics.push({ id: "steps", value: steps?.[0] ? String(steps[0].steps) : null });
           if (selected.has("lastTraining") && ports.history) {

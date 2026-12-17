@@ -37,7 +37,7 @@ async function fixture() {
   for (const store of stores) await store.initialize();
   const a = await clientsA.create({ displayName: "Synthetic A" }), a2 = await clientsA.create({ displayName: "Synthetic A2" });
   const b = await clientsB.create({ displayName: "Synthetic B" });
-  const input = { name: "Synthetic Oats", brand: null, unit: "G" as const, amountX10: 1000, kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 };
+  const input = { name: "Synthetic Oats", brand: null, unit: "G" as const, amountX10: 1000, kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 };
   const foodA = await foodsA.create(input, NOW), foodB = await foodsB.create(input, NOW);
   const entry = await diary.addEntry(a.id, { localDate: DAY, slot: "BREAKFAST", snapshot: snapshotOfFood(foodA, 500) }, NOW);
   const draft = fillSets(addExercise(setTitle(newDraft("synthetic-workout"), "Synthetic Plan"), "synthetic-workout", "synthetic-exercise",
@@ -121,7 +121,7 @@ test("D01-3 дневник: чужой источник отклоняется �
     const missing = { ...f.foodA, id: "synthetic-absent-source" };
     const historical = await f.diary.addEntry(f.a.id, { localDate: DAY, slot: "DINNER", snapshot: snapshotOfFood(missing, 300) });
     assert.equal(historical.snapshot.source.id, missing.id, "самодостаточный снимок допускает отсутствующий источник");
-    assert.throws(() => f.db.prepare("INSERT INTO food_products SELECT ?, ?, name, brand, basis_unit, basis_amount_x10, kcal_x10, protein_x10, fat_x10, carbs_x10, revision, created_at, updated_at, archived_at, barcode, grams_per_piece_x10, favorite, extra_nutrients_json FROM food_products WHERE id = ?")
+    assert.throws(() => f.db.prepare("INSERT INTO food_products SELECT ?, ?, name, brand, basis_unit, basis_amount_x10, kcal_x100, protein_x100, fat_x100, carbs_x100, revision, created_at, updated_at, archived_at, barcode, grams_per_piece_x10, favorite, extra_nutrients_json, kcal_mode FROM food_products WHERE id = ?")
       .run(missing.id, B, f.foodA.id), /OWNER_DIARY_SOURCE/);
   } finally { await f.close(); }
 });

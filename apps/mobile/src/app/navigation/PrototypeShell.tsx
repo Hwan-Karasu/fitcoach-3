@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { FIELD_DIAGNOSTICS, KEYBOARD_COMPARISON, keyboardDiagnostics } from "../../shared/diagnostics/KeyboardDiagnostics.ts";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ToastAndroid } from "react-native";
 import { DefaultTheme, NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { KeyboardInsetView } from "../../shared/ui/components/public.ts";
+import { KeyboardDiagnosticContainer, KeyboardDiagnosticPanel } from "../diagnostics/KeyboardDiagnosticContainer.tsx";
 import { ClientExerciseScreen, TrainingSettingsScreen, runWithoutWorkoutExitPrompt, type TrainingPlansRepositoryPort } from "../../features/training/public.ts";
 import { calendarEventTarget, resolveTimerTarget, timerTarget, type NotificationTarget } from "./notificationTarget.ts";
 import { exerciseFocusAction } from "./exerciseFocusAction.ts";import { NotificationOpenHost } from "./NotificationOpenHost.tsx";
@@ -143,6 +144,9 @@ async function openTimer(plans: TrainingPlansRepositoryPort, timer: Parameters<t
   if (resolved.open !== null) openTarget(resolved.open);
 }
 
+const ShellKeyboardProvider = KEYBOARD_COMPARISON ? KeyboardProvider : Fragment;
+const currentScreen = () => navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name ?? null : null;
+
 function ShellNavigator({ services, clientLists, rosterOverview, manualBackup, restoreActions, automaticBackup, initialBackup, trainingTransfer, onReady, launchVisible }: Readonly<{
   onReady?: () => void; launchVisible: boolean;
   trainingTransfer: TrainingTransferPort;
@@ -158,9 +162,10 @@ function ShellNavigator({ services, clientLists, rosterOverview, manualBackup, r
   } }), [colors, palette.tone]);
   return (
     <ClientsListNavigationProvider onOpen={openClientsList}>
-    <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={onReady} initialState={initialBackup ? { index: 1, routes: [{ name: "Root" }, { name: "Backup" }] } : undefined}>
-      {/* Отступ под клавиатуру ведёт свой контейнер: библиотечный KAV «залипал», когда клавиатура исчезала без анимации (KBD-GAP-1). */}
-      <KeyboardInsetView style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={onReady}
+      onStateChange={FIELD_DIAGNOSTICS ? () => keyboardDiagnostics.record("screen", { name: currentScreen() }) : undefined}
+      initialState={initialBackup ? { index: 1, routes: [{ name: "Root" }, { name: "Backup" }] } : undefined}>
+      <KeyboardDiagnosticContainer style={{ flex: 1, backgroundColor: colors.canvas }}>
       <Stack.Navigator
         screenOptions={{
           // Единая шапка-карточка одной высоты (UI-OWN-035).
@@ -265,7 +270,7 @@ function ShellNavigator({ services, clientLists, rosterOverview, manualBackup, r
             onOpenAccounting={(clientId) => navigation.navigate("ClientAccounting", { clientId })}
             onOpenMeasurements={(clientId) => navigation.navigate("ClientMeasurements", { clientId })}
             onClose={() => navigation.goBack()} onOpenClients={openClientsList}
-            onOpenExercise={(exerciseId) => navigation.navigate("ClientExercise", { clientId: route.params.clientId, exerciseId })} />}
+            onOpenExercise={(clientId, exerciseId) => navigation.navigate("ClientExercise", { clientId, exerciseId })} />}
         </Stack.Screen>
         <Stack.Screen name="ClientExercise" options={{ title: "Упражнение" }}>
           {({ navigation, route }) => <ClientExerciseScreen clientId={route.params.clientId} exerciseId={route.params.exerciseId}
@@ -302,7 +307,8 @@ function ShellNavigator({ services, clientLists, rosterOverview, manualBackup, r
         </Stack.Screen> : null}
       </Stack.Navigator>
       <UnifiedBottomPanel services={services} onOpen={(timer) => { void openTimer(services.trainingPlans, timer); }} />
-      </KeyboardInsetView>
+      </KeyboardDiagnosticContainer>
+      <KeyboardDiagnosticPanel currentScreen={currentScreen} />
     </NavigationContainer>
     </ClientsListNavigationProvider>
   );
@@ -339,7 +345,7 @@ export function PrototypeShell({ services, workspaceId, manualBackup, restoreAct
   }, [clientLists]);
   return (
     <SafeAreaProvider>
-      <KeyboardProvider>
+      <ShellKeyboardProvider>
       <SettingsBinding settings={services.settings}>
         <DataReadNotice />
         <AutomaticBackupNotice backup={automaticBackup} onOpen={() => { if (navigationRef.isReady()) navigationRef.navigate("Backup"); }} />
@@ -357,7 +363,7 @@ export function PrototypeShell({ services, workspaceId, manualBackup, restoreAct
         </BottomSheetModalProvider>
         </BottomPanelProvider>
       </SettingsBinding>
-      </KeyboardProvider>
+      </ShellKeyboardProvider>
     </SafeAreaProvider>
   );
 }

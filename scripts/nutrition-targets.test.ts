@@ -26,15 +26,15 @@ const TUE = "2026-10-20";
 const SAT = "2026-10-24";
 
 /** Коридор ккал в целых ккал → десятые. */
-const kcalOnly = (min: number, max: number): Corridors => ({ kcal: { minX10: min * 10, maxX10: max * 10 }, protein: null, fat: null, carbs: null });
-const range = (min: number, max: number) => ({ minX10: min * 10, maxX10: max * 10 });
+const kcalOnly = (min: number, max: number): Corridors => ({ kcal: { minX100: min * 100, maxX100: max * 100 }, protein: null, fat: null, carbs: null });
+const range = (min: number, max: number) => ({ minX100: min * 100, maxX100: max * 100 });
 /** Расписание: понедельник и вторник заданы, остальное — без цели. */
 const monTue = (mon: Corridors, tue: Corridors) => [mon, tue, null, null, null, null, null];
 
 function day(kcal: number | null, protein: number | null = null): DaySummary {
-  const empty = { kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null };
+  const empty = { kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null };
   return { localDate: MON, state: "FOOD_RECORDED", foodEntries: 1,
-    totals: { ...empty, kcalX10: kcal === null ? null : kcal * 10, proteinX10: protein === null ? null : protein * 10 },
+    totals: { ...empty, kcalX100: kcal === null ? null : kcal * 100, proteinX100: protein === null ? null : protein * 100 },
     bySlot: { BREAKFAST: null, LUNCH: null, DINNER: null, SNACK: null } };
 }
 
@@ -52,7 +52,7 @@ const code = (name: string) => (error: unknown) => error instanceof Error && err
 
 test("N03 §49.8.2: границы входят в коридор — 1899 ниже, 2000 внутри, 2101 выше; белок оценивается отдельно", () => {
   const kcal = range(1900, 2100);
-  assert.deepEqual([1899, 1900, 2000, 2100, 2101].map((value) => judge(kcal, value * 10)), ["BELOW", "IN", "IN", "IN", "ABOVE"]);
+  assert.deepEqual([1899, 1900, 2000, 2100, 2101].map((value) => judge(kcal, value * 100)), ["BELOW", "IN", "IN", "IN", "ABOVE"]);
   const target = { source: "EXCEPTION" as const, corridors: { kcal, protein: range(140, 160), fat: null, carbs: null } };
   const verdict = assessDay(day(2000, 130), target);
   assert.deepEqual([verdict.kcal, verdict.protein, verdict.fat], ["IN", "BELOW", "UNKNOWN"], "калории в коридоре не скрывают недобор белка; жира цели нет");
@@ -79,9 +79,9 @@ test("N03 §49.9.2: понедельник 2400–2600, вторник 2100–23
 test("N03 §49.11.2: версия A до 14.10, B с 15.10 — прошлые дни по A; до первой версии цели нет", () => {
   const a = { id: "a", clientId: "c", effectiveFrom: "2026-10-01", revision: 1, days: Array(7).fill(kcalOnly(2000, 2200)) };
   const b = { id: "b", clientId: "c", effectiveFrom: "2026-10-15", revision: 1, days: Array(7).fill(kcalOnly(1800, 1900)) };
-  const pick = (date: string) => { const target = resolveTarget([b, a], [], date); return target.source === "SCHEDULE" ? [target.effectiveFrom, target.corridors.kcal?.minX10] : null; };
-  assert.deepEqual(pick("2026-10-14"), ["2026-10-01", 20000]);
-  assert.deepEqual(pick("2026-10-15"), ["2026-10-15", 18000]);
+  const pick = (date: string) => { const target = resolveTarget([b, a], [], date); return target.source === "SCHEDULE" ? [target.effectiveFrom, target.corridors.kcal?.minX100] : null; };
+  assert.deepEqual(pick("2026-10-14"), ["2026-10-01", 200000]);
+  assert.deepEqual(pick("2026-10-15"), ["2026-10-15", 180000]);
   assert.equal(pick("2026-09-30"), null);
   assert.equal(versionFor([a, b], "2026-12-31")?.id, "b");
   assert.deepEqual(affectedPeriod([a, b], "2026-10-05"), { from: "2026-10-05", to: "2026-10-14" }, "ретроспективная версия затронет период до следующей");
@@ -93,9 +93,9 @@ test("N03 §49.12: исключение даты сильнее расписан
   const version = { id: "v", clientId: "c", effectiveFrom: "2026-10-01", revision: 1, days: sat(kcalOnly(2100, 2300)) };
   const exception = { clientId: "c", localDate: SAT, corridors: kcalOnly(2600, 2800) };
   const withException = resolveTarget([version], [exception], SAT);
-  assert.equal(withException.source === "EXCEPTION" && withException.corridors.kcal?.minX10, 26000);
+  assert.equal(withException.source === "EXCEPTION" && withException.corridors.kcal?.minX100, 260000);
   const nextSat = resolveTarget([version], [exception], "2026-10-31");
-  assert.equal(nextSat.source === "SCHEDULE" && nextSat.corridors.kcal?.minX10, 21000);
+  assert.equal(nextSat.source === "SCHEDULE" && nextSat.corridors.kcal?.minX100, 210000);
   assert.equal(resolveTarget([version], [], SAT).source, "SCHEDULE");
 });
 
@@ -103,7 +103,7 @@ test("N03 ввод: min > max, отрицательное, не 7 дней и в
   const ok = { effectiveFrom: "2026-10-01", days: monTue(kcalOnly(2000, 2100), kcalOnly(2000, 2100)) };
   assert.equal(validateVersion(ok).days.length, 7);
   assert.throws(() => validateVersion({ ...ok, days: monTue(kcalOnly(2100, 1900), kcalOnly(2000, 2100)) }), code("TARGET_RANGE_INVALID"));
-  assert.throws(() => validateVersion({ ...ok, days: monTue({ ...kcalOnly(1, 2), protein: { minX10: -1, maxX10: 5 } }, kcalOnly(2000, 2100)) }), code("TARGET_RANGE_INVALID"));
+  assert.throws(() => validateVersion({ ...ok, days: monTue({ ...kcalOnly(1, 2), protein: { minX100: -1, maxX100: 50 } }, kcalOnly(2000, 2100)) }), code("TARGET_RANGE_INVALID"));
   assert.throws(() => validateVersion({ ...ok, days: ok.days.slice(0, 6) }), code("TARGET_DAYS_INVALID"));
   assert.throws(() => validateVersion({ ...ok, days: Array(7).fill(null) }), code("TARGET_EMPTY"));
   assert.throws(() => validateVersion({ ...ok, effectiveFrom: "2026-13-01" }), code("DIARY_DATE_INVALID"));
@@ -167,7 +167,7 @@ test("N03 подписка и схема: публикация после ком
     await targets.clearException(client.id, SAT);
     assert.deepEqual(seen, [client.id]);
     const insert = (min: number | null, max: number | null) => db.prepare(`INSERT INTO nutrition_target_exceptions (workspace_id, client_id, local_date,
-      kcal_min_x10, kcal_max_x10, updated_at) VALUES (?, ?, '2026-10-24', ?, ?, 'x')`).run(WS, client.id, min, max);
+      kcal_min_x100, kcal_max_x100, updated_at) VALUES (?, ?, '2026-10-24', ?, ?, 'x')`).run(WS, client.id, min, max);
     assert.throws(() => insert(2100, 1900), /CHECK/u);
     assert.throws(() => insert(2100, null), /CHECK/u);
     insert(null, null);
@@ -291,6 +291,6 @@ test("NUT-UX-PARITY-01: ориентир дня — расчёт главной 
   const defaults = { protein: 150, fat: 60, carbs: 200 };
   assert.deepEqual(dayOrientation({ source: "NONE" }, [], "2026-10-21", 2000, defaults, 70), { kcal: 2000, protein: 150, fat: 60, carbs: 200 });
   assert.deepEqual(dayOrientation({ source: "NONE" }, [], "2026-10-21", null, null, null), { kcal: null, protein: null, fat: null, carbs: null });
-  const exception = { source: "EXCEPTION" as const, corridors: { kcal: { minX10: 18000, maxX10: 22000 }, protein: { minX10: 1400, maxX10: 1600 }, fat: null, carbs: { minX10: 2000, maxX10: 2000 } } };
+  const exception = { source: "EXCEPTION" as const, corridors: { kcal: { minX100: 180000, maxX100: 220000 }, protein: { minX100: 14000, maxX100: 16000 }, fat: null, carbs: { minX100: 20000, maxX100: 20000 } } };
   assert.deepEqual(dayOrientation(exception, [], "2026-10-21", 2500, defaults, 70), { kcal: 2000, protein: 150, fat: null, carbs: 200 });
 });

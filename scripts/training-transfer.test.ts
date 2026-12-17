@@ -202,7 +202,7 @@ test("I07 legacy drafts survive the guard migration and failed migrations restor
     f.native.exec("DROP TRIGGER training_builder_drafts_json_shape_insert; DROP TRIGGER training_builder_drafts_json_shape_update");
     for (const sql of plansIntegrityMigration.statements.filter((s) => s.startsWith("CREATE TRIGGER training_builder_drafts_json_shape"))) f.native.exec(sql);
     // Состояние «до v4»: журнал без v4 и всех последующих (v5 отдыха по типу цикла появилась позже теста).
-    f.native.exec("DELETE FROM training_plans_schema_migrations WHERE version>=4");
+    f.native.exec("ALTER TABLE training_programs DROP COLUMN history_mode; DELETE FROM training_plans_schema_migrations WHERE version>=4");
     const rows = () => f.native.prepare("SELECT * FROM training_builder_drafts ORDER BY draft_key").all();
     const guards = () => f.native.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'training_builder_drafts_json_shape%' ORDER BY name").all();
     const before = rows(); const beforeGuards = guards();
@@ -495,7 +495,9 @@ test("I06 upgrading populated execution v2 preserves every row and guard and rol
     assert.deepEqual(snapshot(), before); assert.deepEqual(objects(), guards);
     assert.equal(native.prepare("PRAGMA table_info(training_sessions)").all().find((c) => c.name === "actual_date")!.notnull, 1);
     await port.exclusive((tx) => runMigrationsInTransaction(tx, devTrainingExecutionCatalog, DEV_TRAINING_EXECUTION_LEDGER));
-    assert.deepEqual(snapshot(), before); assert.deepEqual(objects(), guards);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(objects().filter((item) => item.name !== "training_performed_side_drops_only_drop"), guards);
+    assert.ok(objects().some((item) => item.name === "training_performed_side_drops_only_drop"));
     assert.equal(native.prepare("PRAGMA table_info(training_sessions)").all().find((c) => c.name === "actual_date")!.notnull, 0);
     assert.deepEqual(native.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(native.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
@@ -503,6 +505,31 @@ test("I06 upgrading populated execution v2 preserves every row and guard and rol
     await port.exclusive((tx) => runMigrationsInTransaction(tx, devTrainingExecutionCatalog, DEV_TRAINING_EXECUTION_LEDGER));
     assert.deepEqual(snapshot(), before);
   } finally { native.close(); await f.close(); }
+});
+
+test("источник истории и исторические диапазоны переживают Excel с новыми ID", async () => {
+  const f = await fixture();
+  try {
+    const base = trainingTransferFixture();
+    const input: TrainingTransfer = { ...base, programs: base.programs.map((program) => ({ ...program, historyMode: "REP_RANGE" })),
+      sessions: base.sessions.map((session) => ({ ...session, facts: session.facts.map((fact) => ({
+        ...fact, historyContext: { weekId: `week${session.weekIndex}`, weekType: "base", workoutLineage: "workout",
+          exerciseLineage: "exercise", onlyWorkout: true, onlyExercise: true, range: [6, 8] },
+      })) })) };
+    const decoded = readTrainingWorkbook(readWorkbook(writeTrainingWorkbook(input)));
+    assert.deepEqual(decoded, input);
+    await f.transfer.importClient(f.client.id, decoded, f.mapping);
+    const ids = (await f.plans.getLibrary(f.client.id)).active.map((program) => program.id);
+    const exported = await f.transfer.exportClient(f.client.id, ids);
+    const program = exported.programs[0]!;
+    assert.equal(program.historyMode, "REP_RANGE");
+    for (const session of exported.sessions) {
+      const week = program.mesocycles[0]!.weeks[session.weekIndex - 1]!;
+      const workout = week.workouts[0]!;
+      assert.deepEqual(session.facts[0]!.historyContext, { weekId: week.id, weekType: "base", workoutLineage: workout.lineageId,
+        exerciseLineage: workout.exercises[0]!.lineageId, onlyWorkout: true, onlyExercise: true, range: [6, 8] });
+    }
+  } finally { await f.close(); }
 });
 
 test("SIDE-RPE: Excel и повторный импорт сохраняют отдельные RPE сторон, включая явное пустое значение", async () => {

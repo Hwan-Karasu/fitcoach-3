@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import type { PlannedWorkout, TrainingPlansRepositoryPort } from "../../plans/public.ts";
+import type { HistoryWeek, PlannedWorkout, TrainingPlansRepositoryPort } from "../../plans/public.ts";
 import { navigationPerformance } from "../../../../shared/diagnostics/NavigationPerformance.ts";
 import type { ConfirmationMode, PreviousSet, WorkoutExecution, WorkoutSlot } from "../domain/ExecutionModel.ts";
-import type { TrainingExecutionPort } from "../domain/TrainingExecutionPort.ts";
+import type { ProgramExecution, TrainingExecutionPort } from "../domain/TrainingExecutionPort.ts";
 import { previousWeekQueries } from "../domain/PreviousWeekQueries.ts";
+import { createWorkoutHistory, workoutHistoryWeek } from "../domain/WorkoutHistory.ts";
+import { DEFAULT_HISTORY_MODE, type HistorySource, type ProgramHistoryMode } from "../../../../shared/training-transfer/TrainingHistory.ts";
 
 interface Snapshot {
   readonly key: string;
@@ -12,6 +14,7 @@ interface Snapshot {
   readonly state: WorkoutExecution;
   readonly previous: ReadonlyMap<string, PreviousSet>;
   readonly mode: ConfirmationMode;
+  readonly history?: Readonly<{ weeks: readonly HistoryWeek[]; resolve: ReturnType<typeof createWorkoutHistory>; mode: ProgramHistoryMode }>;
 }
 const CAPACITY = 12;
 const keyOf = (slot: WorkoutSlot) => JSON.stringify([slot.clientId, slot.programId, slot.weekIndex, slot.plannedWorkoutId]);
@@ -29,9 +32,14 @@ export function useWorkoutSnapshot(slot: WorkoutSlot, plans: TrainingPlansReposi
   const [failureKey, setFailureKey] = useState<string | null>(null);
   const [messageFor, setMessageFor] = useState<{ key: string; text: string | null } | null>(null);
   const [cache] = useState(() => ({ plans, execution, version, entries: new Map<string, Snapshot>(),
+    history: new Map<string, Promise<readonly ProgramExecution[]>>(),
     pending: new Map<string, { slot: WorkoutSlot; promise: Promise<Snapshot | null> }>() }));
+  const [override, setOverride] = useState<HistorySource | null>(null);
+  const [overrideSlot, setOverrideSlot] = useState(slotKey);
+  if (overrideSlot !== slotKey) { setOverrideSlot(slotKey); setOverride(null); }
+  const [programMode, setProgramMode] = useState<{ key: string; mode: ProgramHistoryMode } | null>(null);
   if (cache.plans !== plans || cache.execution !== execution) {
-    cache.plans = plans; cache.execution = execution; cache.entries.clear(); cache.pending.clear(); visible.current = null;
+    cache.plans = plans; cache.execution = execution; cache.entries.clear(); cache.pending.clear(); cache.history.clear(); visible.current = null;
   }
   if (cache.version !== version) {
     cache.version = version; cache.entries.delete(slotKey); cache.pending.delete(slotKey);
@@ -52,9 +60,13 @@ export function useWorkoutSnapshot(slot: WorkoutSlot, plans: TrainingPlansReposi
     // Остальные недели программы вытесняются (N+1 перечитает «Пред.»), а показанный слот остаётся: его обновляет ACK собственной записи,
     // а чужое изменение приходит в дневник через `refresh` → `version`. Иначе рендер между публикацией и ACK видел бы слот незагруженным:
     // `switching` закрывал ввод и отказывал записи (INPUT-LAG-1).
-    const offExecution = execution.subscribeCommittedChanges((change) => invalidate(change.clientId, change.programId, slotKeyRef.current));
+    const offExecution = execution.subscribeCommittedChanges((change) => {
+      cache.history.delete(JSON.stringify([change.clientId, change.programId]));
+      invalidate(change.clientId, change.programId, slotKeyRef.current);
+    });
     const offPlans = plans.subscribeCommittedChanges((change) => {
-      if (change.selectionOnly !== true && change.orderOnly !== true) for (const client of change.clientIds) invalidate(client);
+      if (change.selectionOnly !== true) for (const client of change.clientIds) invalidate(client, undefined,
+        change.historyOnly ? slotKeyRef.current : undefined);
     });
     return () => { offExecution(); offPlans(); };
   }, [cache, execution, plans]);
@@ -66,14 +78,30 @@ export function useWorkoutSnapshot(slot: WorkoutSlot, plans: TrainingPlansReposi
     if (running !== undefined) return running.promise;
     const endPlan = navigationPerformance.phase("plan");
     const foundPromise = cache.plans.findWorkout(target.clientId, target.programId, target.plannedWorkoutId, target.weekIndex).finally(endPlan);
+    const history = foundPromise.then(async (found) => {
+      if (found?.historyWeeks === undefined) return undefined;
+      const scope = JSON.stringify([target.clientId, target.programId]);
+      let batch = cache.history.get(scope);
+      if (batch === undefined) {
+        batch = cache.execution.listProgramExecutions(target.clientId, target.programId, true);
+        cache.history.set(scope, batch);
+        if (cache.history.size > CAPACITY) cache.history.delete(cache.history.keys().next().value!);
+        void batch.catch(() => { if (cache.history.get(scope) === batch) cache.history.delete(scope); });
+      }
+      const executions = await batch;
+      return { weeks: found.historyWeeks, resolve: createWorkoutHistory(found.historyWeeks, executions),
+        mode: found.program.historyMode ?? DEFAULT_HISTORY_MODE };
+    });
     const loading = Promise.all([foundPromise,
       cache.execution.getWorkoutWithPrevious(target, foundPromise.then((found) => found === null ? []
-        : previousWeekQueries(found.workout, found.previousWorkout ?? null))), cache.execution.getConfirmationMode()]);
+        : found.historyWeeks === undefined ? previousWeekQueries(found.workout, found.previousWorkout ?? null) : [])),
+      cache.execution.getConfirmationMode(), history]);
     const identity = { slot: target, promise: null as unknown as Promise<Snapshot | null> };
-    identity.promise = loading.then(([found, data, mode]) => {
+    identity.promise = loading.then(([found, data, mode, historyData]) => {
       if (cache.pending.get(key) !== identity) return null;
       cache.pending.delete(key);
-      const snapshot: Snapshot = { key, slot: target, workout: found?.workout ?? null, state: data.current, previous: data.previous, mode };
+      const snapshot: Snapshot = { key, slot: target, workout: found?.workout ?? null, state: data.current, previous: data.previous, mode,
+        ...(historyData === undefined ? {} : { history: historyData }) };
       put(snapshot); return snapshot;
     }, (error: unknown) => {
       if (cache.pending.get(key) === identity) cache.pending.delete(key);
@@ -122,9 +150,40 @@ export function useWorkoutSnapshot(slot: WorkoutSlot, plans: TrainingPlansReposi
     ? old : { key: slotKeyRef.current, text }), []);
   const isCached = useCallback((target: WorkoutSlot) => cache.entries.has(keyOf(target)), [cache]);
   const snapshot = visible.current;
+  const historyKey = JSON.stringify([clientId, programId]);
+  const displayedHistory = snapshot?.key === slotKey ? snapshot.history : undefined;
+  const week = useMemo(() => displayedHistory === undefined ? undefined : workoutHistoryWeek(displayedHistory.weeks, stableSlot),
+    [displayedHistory, stableSlot]);
+  const effectiveProgramMode = programMode?.key === historyKey ? programMode.mode : displayedHistory?.mode ?? DEFAULT_HISTORY_MODE;
+  const currentOverride = overrideSlot === slotKey ? override : null;
+  const source = useMemo<HistorySource>(() => currentOverride ?? { mode: effectiveProgramMode }, [currentOverride, effectiveProgramMode]);
+  const previousWeeks = useMemo(() => week === undefined || displayedHistory === undefined ? []
+    : displayedHistory.weeks.slice(0, displayedHistory.weeks.indexOf(week)), [displayedHistory, week]);
+  const historyState = useRef(snapshot?.state);
+  historyState.current = snapshot?.state;
+  const historyFacts = snapshot?.state.facts;
+  const setTypes = useMemo(() => JSON.stringify([...(historyFacts?.values() ?? [])]
+    .filter((fact) => fact.extra || fact.setType !== "NORMAL").map((fact) => [fact.plannedSetId, fact.position, fact.setType])), [historyFacts]);
+  const workout = snapshot?.workout;
+  const date = snapshot?.state.session?.actualDate;
+  const start = snapshot?.state.session?.startedAt;
+  const previous = useMemo(() => week === undefined || !workout || displayedHistory === undefined || historyState.current === undefined
+    ? snapshot?.key === slotKey ? snapshot?.previous : undefined
+    : displayedHistory.resolve(week.id, workout, historyState.current, source),
+  [week, workout, displayedHistory, source, setTypes, date, start, snapshot?.key, snapshot?.previous, slotKey]);
+  const applyHistory = async (choice: HistorySource | null, scope: "WORKOUT" | "PROGRAM") => {
+    if (choice !== null && scope === "PROGRAM" && choice.mode !== "WEEK") {
+      await plans.setHistoryMode(clientId, programId, choice.mode);
+      setProgramMode({ key: historyKey, mode: choice.mode });
+    }
+    if (slotKeyRef.current === slotKey) setOverride(scope === "WORKOUT" ? choice : null);
+  };
   return { stableSlot, slotKey, slotKeyRef, loadedKey: hit?.key ?? null, loadedKeyRef,
     displayedSlot: snapshot?.slot ?? stableSlot, displayedKey: snapshot?.key ?? slotKey,
     workout: snapshot?.workout, state: snapshot?.state ?? null,
-    setState, previous: snapshot?.previous ?? new Map<string, PreviousSet>(), mode: snapshot?.mode ?? null,
+    setState, previous: previous ?? EMPTY_PREVIOUS, mode: snapshot?.mode ?? null,
+    history: { week, previousWeeks, source, overridden: currentOverride !== null, apply: applyHistory },
     setMode, isCached, preload, message: messageFor?.key === slotKey ? messageFor.text : null, setMessage, loadFailed: failureKey === slotKey };
 }
+
+const EMPTY_PREVIOUS: ReadonlyMap<string, PreviousSet> = new Map();

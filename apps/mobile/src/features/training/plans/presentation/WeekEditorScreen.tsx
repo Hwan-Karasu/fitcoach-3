@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedRef } from "react-native-reanimated";
-import { AppButton, ConfirmDialog, InlineNotice, LoadingState, SelectionChip, StickyEditorFooter, TrainingEditorLayout } from "../../../../shared/ui/components/public.ts";
+import { AppButton, ConfirmDialog, InlineNotice, LoadingState, StickyEditorFooter, TrainingEditorLayout } from "../../../../shared/ui/components/public.ts";
+import { chunkRows } from "../../../../shared/ui/components/choiceRows.ts";
 import { usePrototypeTheme } from "../../../../shared/ui/theme/PrototypeThemeProvider.tsx";
+import { radius, TOUCH_TARGET } from "../../../../shared/ui/theme/style.ts";
 import { fonts } from "../../../../shared/ui/theme/typography.ts";
 import type { ExerciseLookupPort } from "../domain/ExerciseLookupPort.ts";
 import { WEEK_SCOPES, WEEK_TYPES, weekScopeLabels, weekTypeLabels, type Mesocycle, type WeekScope,
@@ -22,6 +24,7 @@ import type { PeriodizedDraft } from "../domain/PeriodizedDraft.ts";
 import { REBASED_NOTICE, rebaseDraft } from "../domain/DraftRebase.ts";
 import type { PlannedWorkout } from "../domain/SimplePlanModel.ts";
 import { newPlanId } from "./WorkoutsEditor.tsx";
+import { weekTypeTone } from "./weekTypeTone.ts";
 
 const errors: Readonly<Record<string, string>> = {
   DRAFT_INVALID: "Неделя не сохранилась: проверьте тренировки.",
@@ -29,6 +32,8 @@ const errors: Readonly<Record<string, string>> = {
   PROGRAM_ARCHIVED: "Программа в архиве. Восстановите её перед изменением недели.",
   TARGET_NOT_FOUND: "Неделя или участник не найдены.",
   };
+
+const scopeRows = chunkRows(WEEK_SCOPES, 2);
 
 /**
  * Правка недели мезоцикла (§48.6): тренировки, упражнения и подходы — тем же редактором, что в Простом
@@ -181,31 +186,64 @@ export function WeekEditorScreen({ clientId, programId, mesocycleId, weekIndex, 
         {restored ? <InlineNotice kind="info">{rebased ? REBASED_NOTICE : "Восстановлены несохранённые изменения недели."}</InlineNotice> : null}
         {restored || previewError ? <AppButton variant="secondary" label="Отменить несохранённые изменения" disabled={busy}
           onPress={() => { void discard(); }} /> : null}
-        <Text accessibilityRole="header" style={[styles.heading, { color: colors.textPrimary }]}>
-          {`${mesocycle?.title ?? ""} · Неделя ${weekIndex}`}
-        </Text>
-        <Text style={[styles.section, { color: colors.textPrimary }]}>Тип недели</Text>
-        <View style={styles.chips}>
-          {WEEK_TYPES.map((item) => (
-            <SelectionChip key={item} group="Тип недели" label={weekTypeLabels[item]} selected={item === type}
-              onPress={() => { setDirty(true); setType(item); setReplaceConflicts([]); }} />
-          ))}
-        </View>
-        <View style={[styles.application, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-        <Text style={[styles.section, { color: colors.textPrimary }]}>Применить правки</Text>
-        <View style={styles.chips}>
-          {WEEK_SCOPES.map((item) => (
-            <SelectionChip key={item} group="Область" label={weekScopeLabels[item]} selected={item === scope}
-              onPress={() => { setDirty(true); setScope(item); setReplaceConflicts([]); }} />
-          ))}
-        </View>
-        <Text style={[styles.meta, { color: colors.textSecondary }]}>
-          {`Изменятся недели: ${affected.join(", ")}. Результаты тренировок не переносятся.`}
-        </Text>
-        {previewError ? <InlineNotice kind="error">{previewError}</InlineNotice> : preview === null
-          ? <Text style={[styles.meta, { color: colors.textMuted }]}>{issues.length > 0 ? "Исправьте поля для проверки изменений." : "Проверяем персональные отличия…"}</Text>
-          : <StructureEditPreview preview={preview} names={names} lookup={lookup} replace={replaceConflicts}
-            onChange={(keys) => { setDirty(true); setReplaceConflicts(keys); }} />}
+        <View style={[styles.settings, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+          <View style={[styles.heading, { borderColor: colors.border }]}>
+            <Text accessibilityRole="header" style={[styles.weekTitle, { color: colors.textPrimary }]}>{`Неделя ${weekIndex}`}</Text>
+            <Text style={[styles.cycleTitle, { color: colors.textSecondary }]}>{mesocycle?.title}</Text>
+          </View>
+          <View>
+            <View style={styles.typeHeading}>
+              <Text style={[styles.section, { color: colors.textPrimary }]}>Тип недели</Text>
+              <Text style={[styles.typeName, { color: colors.textSecondary }]}>{weekTypeLabels[type]}</Text>
+            </View>
+            <View accessibilityRole="radiogroup" accessibilityLabel="Тип недели" style={styles.dots}>
+              {WEEK_TYPES.map((item) => {
+                const checked = item === type;
+                const tone = weekTypeTone(item, colors);
+                return (
+                  <Pressable key={item} accessibilityRole="radio" accessibilityLabel={weekTypeLabels[item]} accessibilityState={{ checked }}
+                    onPress={() => { setDirty(true); setType(item); setReplaceConflicts([]); }}
+                    style={({ pressed }) => [styles.dotTarget, pressed && styles.pressed]}>
+                    <View style={[styles.dotRing, { borderColor: checked ? tone : "transparent" }]}>
+                      <View style={[styles.dot, { backgroundColor: tone, opacity: checked ? 1 : 0.35 }]} />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <View style={[styles.application, { borderColor: colors.border }]}>
+            <Text style={[styles.section, { color: colors.textPrimary }]}>Применить правки</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel="Применить правки" style={styles.scopeGrid}>
+              {scopeRows.map((row) => (
+                <View key={row[0]} style={styles.scopeRow}>
+                  {row.map((item) => {
+                    const checked = item === scope;
+                    return (
+                      <Pressable key={item} accessibilityRole="radio" accessibilityLabel={weekScopeLabels[item]}
+                        accessibilityState={{ checked }} onPress={() => { setDirty(true); setScope(item); setReplaceConflicts([]); }}
+                        style={({ pressed }) => [styles.scopeOption, {
+                          backgroundColor: checked ? colors.accentSoft : colors.surfaceRaised,
+                          borderColor: checked ? colors.accentInk : colors.border,
+                        }, pressed && styles.pressed]}>
+                        <View style={[styles.radio, { borderColor: checked ? colors.accentInk : colors.controlBorder }]}>
+                          {checked ? <View style={[styles.radioCenter, { backgroundColor: colors.accentInk }]} /> : null}
+                        </View>
+                        <Text style={[styles.scopeLabel, { color: checked ? colors.onAccentSoft : colors.textSecondary }]}>{weekScopeLabels[item]}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+            <Text style={[styles.meta, { color: colors.textSecondary }]}>
+              {`Изменятся недели: ${affected.join(", ")}. Результаты тренировок не переносятся.`}
+            </Text>
+            {previewError ? <InlineNotice kind="error">{previewError}</InlineNotice> : preview === null
+              ? <Text style={[styles.meta, { color: colors.textMuted }]}>{issues.length > 0 ? "Исправьте поля для проверки изменений." : "Проверяем персональные отличия…"}</Text>
+              : <StructureEditPreview preview={preview} names={names} lookup={lookup} replace={replaceConflicts}
+                onChange={(keys) => { setDirty(true); setReplaceConflicts(keys); }} />}
+          </View>
         </View>
         <WorkoutsEditor draft={draft} change={change} lookup={lookup} issues={issues} showIssues={showIssues} scrollRef={scrollRef}
           onPickExercise={(workoutId) => onPickExercise(workoutId)}
@@ -226,11 +264,28 @@ export function WeekEditorScreen({ clientId, programId, mesocycleId, weekIndex, 
 }
 
 const styles = StyleSheet.create({
-  application: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   center: { flex: 1, padding: 16, justifyContent: "center" },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
-  heading: { fontFamily: fonts.semibold, fontSize: 18, lineHeight: 23 },
-  section: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 18, marginTop: 4 },
+  settings: { borderWidth: 1, borderRadius: radius.md, padding: 11, gap: 8 },
+  heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 12, rowGap: 4,
+    paddingBottom: 10, borderBottomWidth: 1 },
+  weekTitle: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 20, lineHeight: 25 },
+  cycleTitle: { flexGrow: 1, flexShrink: 1, flexBasis: 130, textAlign: "right", fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  typeHeading: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: 8 },
+  section: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 14, lineHeight: 18 },
+  typeName: { flexGrow: 1, flexShrink: 1, textAlign: "right", fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
+  dots: { flexDirection: "row", marginTop: 3 },
+  dotTarget: { flex: 1, minHeight: TOUCH_TARGET, alignItems: "center", justifyContent: "center" },
+  dotRing: { width: 32, height: 32, borderWidth: 2, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  dot: { width: 22, height: 22, borderRadius: 11 },
+  application: { borderTopWidth: 1, paddingTop: 11, gap: 8 },
+  scopeGrid: { gap: 6 },
+  scopeRow: { flexDirection: "row", gap: 6 },
+  scopeOption: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 7,
+    borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: 7, paddingVertical: 5 },
+  radio: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  radioCenter: { width: 7, height: 7, borderRadius: 3.5 },
+  scopeLabel: { flex: 1, fontFamily: fonts.semibold, fontSize: 13, lineHeight: 16 },
+  pressed: { opacity: 0.75 },
   meta: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

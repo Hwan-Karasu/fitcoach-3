@@ -1,3 +1,7 @@
+import { NutritionLabelScanDialog } from "./NutritionLabelScanDialog.tsx";
+import type { NutritionLabelDraft, NutritionOcrPort } from "../domain/NutritionLabel.ts";
+import type { NutritionPhotoPort } from "../domain/NutritionPhoto.ts";
+import { formatNutrientX100, parseNutrientX100 } from "../domain/NutrientPrecision.ts";
 import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { X } from "lucide-react-native";
@@ -6,7 +10,7 @@ import { usePrototypeTheme } from "../../../shared/ui/theme/PrototypeThemeProvid
 import { fonts } from "../../../shared/ui/theme/typography.ts";
 import { STANDARD_EXTRA_NUTRIENTS, type ExtraNutrient, type ExtraNutrientUnit, type FoodBasisUnit, type FoodProduct } from "../domain/FoodModel.ts";
 import type { FoodCatalogPort } from "../domain/FoodCatalogPort.ts";
-import { kcalFromMacrosX10, kcalIsDerived } from "../domain/EnergyRules.ts";
+import { kcalFromMacrosX100, kcalIsDerived } from "../domain/EnergyRules.ts";
 import { formatDecimalX10, parseDecimalX10 } from "../domain/FoodRules.ts";
 import { nutritionErrorText } from "./nutritionFormat.ts";
 import { scrim } from "../../../shared/ui/theme/style.ts";
@@ -24,14 +28,14 @@ const customKey = (id: number) => `custom:${id}`;
 /** Пустое поле — «не введено» (`null`), а не ноль; непустое некорректное — ошибка поля. */
 function optionalValue(text: string): number | null | "invalid" {
   if (text.trim() === "") return null;
-  return parseDecimalX10(text) ?? "invalid";
+  return parseNutrientX100(text) ?? "invalid";
 }
 
 /**
  * Собственный продукт (§49.3): название, на какое количество даны значения (г, мл, шт., порц.), БЖУ 2×2 и дополнительные нутриенты. Значения, которые
  * тренер не знает, остаются пустыми и не превращаются в ноль. «Добавить» при правке сохраняет тот же продукт, а не создаёт копию. Каталог общий для всех клиентов.
  */
-export function FoodEditorScreen({ foods, foodId, initialName = "", detailsRequest = 0, onSaved, onDirtyChange }: Readonly<{ foods: FoodCatalogPort; foodId?: string; initialName?: string;
+export function FoodEditorScreen({ foods, foodId, initialName = "", detailsRequest = 0, ocr, photos, scanOnOpen = false, onSaved, onDirtyChange }: Readonly<{ foods: FoodCatalogPort; foodId?: string; initialName?: string; ocr?: NutritionOcrPort; photos?: NutritionPhotoPort; scanOnOpen?: boolean;
   /** Растёт при нажатии на карандаш в шапке: открывает окно с названием, маркой, штрихкодом и «Удалить из базы». */
   detailsRequest?: number; onSaved: (food: FoodProduct) => void; onDirtyChange?: (dirty: boolean) => void }>) {
   const { palette } = usePrototypeTheme();
@@ -43,14 +47,14 @@ export function FoodEditorScreen({ foods, foodId, initialName = "", detailsReque
   const [unit, setUnit] = useState<FoodBasisUnit>("G");
   const [amount, setAmount] = useState("100");
   const [values, setValues] = useState({ kcal: "", protein: "", fat: "", carbs: "" });
-  /** Калории считаются сами из Б/Ж/У (4/9/4), пока не введены вручную; очистка поля возвращает авторасчёт. */
+  /** Калории считаются сами из Б/Ж/У (4/9/4), пока не введены вручную; авторасчёт включается отдельной командой. */
   const [kcalManual, setKcalManual] = useState(false);
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
   const [custom, setCustom] = useState<readonly CustomRow[]>([]);
-  const macro = (text: string) => text.trim() === "" ? null : parseDecimalX10(text);
-  const autoKcalX10 = kcalFromMacrosX10({ proteinX10: macro(values.protein), fatX10: macro(values.fat), carbsX10: macro(values.carbs) });
-  const kcalAuto = !kcalManual && autoKcalX10 !== null;
-  const kcalText = kcalAuto ? formatDecimalX10(autoKcalX10) : values.kcal;
+  const macro = (text: string) => text.trim() === "" ? null : parseNutrientX100(text);
+  const autoKcalX100 = kcalFromMacrosX100({ proteinX100: macro(values.protein), fatX100: macro(values.fat), carbsX100: macro(values.carbs) });
+  const kcalAuto = !kcalManual && autoKcalX100 !== null;
+  const kcalText = kcalAuto ? formatNutrientX100(autoKcalX100) : values.kcal;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [details, setDetails] = useState(false);
@@ -83,44 +87,69 @@ export function FoodEditorScreen({ foods, foodId, initialName = "", detailsReque
       if (food === null) { setError("Продукт не найден."); setLoaded(true); return; }
       setName(food.name); setBrand(food.brand ?? ""); setBarcode(food.barcode ?? ""); setPieceMass(food.gramsPerPieceX10 == null ? "" : formatDecimalX10(food.gramsPerPieceX10));
       setUnit(food.unit); setAmount(formatDecimalX10(food.amountX10));
-      const show = (value: number | null) => value === null ? "" : formatDecimalX10(value);
-      setValues({ kcal: show(food.kcalX10), protein: show(food.proteinX10), fat: show(food.fatX10), carbs: show(food.carbsX10) });
-      setKcalManual(food.kcalX10 !== null && !kcalIsDerived(food)); setRevision(food.revision);
+      const show = (value: number | null) => value === null ? "" : formatNutrientX100(value);
+      setValues({ kcal: show(food.kcalX100), protein: show(food.proteinX100), fat: show(food.fatX100), carbs: show(food.carbsX100) });
+      setKcalManual(food.kcalMode === "EXPLICIT" || (food.kcalMode === undefined && food.kcalX100 !== null && !kcalIsDerived(food))); setRevision(food.revision);
       const standard = new Set(STANDARD_EXTRA_NUTRIENTS.map((item) => item.key));
       const saved = food.extraNutrients ?? [];
-      setExtra(Object.fromEntries(saved.filter((item) => standard.has(item.key)).map((item) => [item.key, formatDecimalX10(item.valueX10)])));
-      setCustom(saved.filter((item) => !standard.has(item.key)).map((item, index) => ({ id: index + 1, label: item.label, unit: item.unit, value: formatDecimalX10(item.valueX10) })));
+      setExtra(Object.fromEntries(saved.filter((item) => standard.has(item.key)).map((item) => [item.key, formatNutrientX100(item.valueX100)])));
+      setCustom(saved.filter((item) => !standard.has(item.key)).map((item, index) => ({ id: index + 1, label: item.label, unit: item.unit, value: formatNutrientX100(item.valueX100) })));
       setLoaded(true);
     }, () => { if (active) { setError("Не удалось загрузить продукт."); setLoaded(true); } });
     return () => { active = false; };
   }, [foodId, foods]);
 
+  const applyLabel = (draft: NutritionLabelDraft): string | null => {
+    if (draft.basis === null) return "Сначала выберите основу расчёта.";
+    const previousAmount = parseDecimalX10(amount);
+    const changingBasis = draft.basis.unit !== unit || draft.basis.amountX10 !== previousAmount;
+    const hasExtras = Object.values(extra).some((value) => value.trim() !== "") || custom.some((row) => row.value.trim() !== "");
+    if (changingBasis && hasExtras) {
+      if (draft.basis.unit !== unit || previousAmount === null || previousAmount <= 0) return "Для смены единицы сначала очистите дополнительные нутриенты: их нельзя автоматически перевести на новую основу.";
+      const rebase = (text: string): string | null => {
+        if (text.trim() === "") return "";
+        const value = parseNutrientX100(text);
+        return value === null ? null : formatNutrientX100(Math.round(value * draft.basis!.amountX10 / previousAmount));
+      };
+      const pairs = Object.entries(extra).map(([key, text]) => [key, rebase(text)] as const);
+      const customValues = custom.map((row) => ({ ...row, value: rebase(row.value) }));
+      if (pairs.some(([, value]) => value === null) || customValues.some((row) => row.value === null)) return "Исправьте дополнительные нутриенты перед заменой основы.";
+      setExtra(Object.fromEntries(pairs) as Record<string, string>);
+      setCustom(customValues as readonly CustomRow[]);
+    }
+    const show = (value: number | null) => value === null ? "" : formatNutrientX100(value);
+    setUnit(draft.basis.unit); setAmount(formatDecimalX10(draft.basis.amountX10));
+    setValues({ kcal: show(draft.nutrients.kcalX100), protein: show(draft.nutrients.proteinX100), fat: show(draft.nutrients.fatX100), carbs: show(draft.nutrients.carbsX100) });
+    setKcalManual(true); setError(null);
+    return null;
+  };
+
   const save = async () => {
     if (lock.current) return;
     const amountX10 = parseDecimalX10(amount);
-    const parsed = { kcalX10: optionalValue(kcalText), proteinX10: optionalValue(values.protein), fatX10: optionalValue(values.fat), carbsX10: optionalValue(values.carbs) };
+    const parsed = { kcalX100: optionalValue(kcalText), proteinX100: optionalValue(values.protein), fatX100: optionalValue(values.fat), carbsX100: optionalValue(values.carbs) };
     if (amountX10 === null || amountX10 <= 0) { setError("Укажите, на какое количество даны значения, например 100."); return; }
-    const pieceX10 = optionalValue(pieceMass);
+    const pieceX10 = pieceMass.trim() === "" ? null : parseDecimalX10(pieceMass) ?? "invalid";
     if (pieceX10 === "invalid") { setError("Масса одной штуки — число, например 45."); return; }
-    if (Object.values(parsed).includes("invalid")) { setError("Значения — числа не более чем с одним знаком после запятой, например 12,5."); return; }
+    if (Object.values(parsed).includes("invalid")) { setError("Значения — числа не более чем с двумя знаками после запятой, например 12,5."); return; }
     const extraNutrients: ExtraNutrient[] = [];
     for (const item of STANDARD_EXTRA_NUTRIENTS) {
       const text = extra[item.key] ?? "";
       if (text.trim() === "") continue;
-      const valueX10 = parseDecimalX10(text);
-      if (valueX10 === null) { setError(`${item.label}: число не более чем с одним знаком после запятой, например 1,5.`); return; }
-      extraNutrients.push({ key: item.key, label: item.label, unit: item.unit, valueX10 });
+      const valueX100 = parseNutrientX100(text);
+      if (valueX100 === null) { setError(`${item.label}: число не более чем с двумя знаками после запятой, например 1,5.`); return; }
+      extraNutrients.push({ key: item.key, label: item.label, unit: item.unit, valueX100 });
     }
     for (const row of custom) {
       if (row.label.trim() === "" && row.value.trim() === "") continue;
-      const valueX10 = parseDecimalX10(row.value);
-      if (row.label.trim() === "" || valueX10 === null) { setError("Своя строка: укажите название и число, например 1,5."); return; }
-      extraNutrients.push({ key: customKey(row.id), label: row.label, unit: row.unit, valueX10 });
+      const valueX100 = parseNutrientX100(row.value);
+      if (row.label.trim() === "" || valueX100 === null) { setError("Своя строка: укажите название и число, например 1,5."); return; }
+      extraNutrients.push({ key: customKey(row.id), label: row.label, unit: row.unit, valueX100 });
     }
     lock.current = true; setBusy(true);
     try {
-      const input = { name, brand: brand.trim() === "" ? null : brand, unit, amountX10, barcode: barcode.trim() === "" ? null : barcode, gramsPerPieceX10: pieceX10, kcalX10: parsed.kcalX10 as number | null,
-        proteinX10: parsed.proteinX10 as number | null, fatX10: parsed.fatX10 as number | null, carbsX10: parsed.carbsX10 as number | null, extraNutrients };
+      const input = { kcalMode: kcalManual ? "EXPLICIT" as const : "AUTO" as const, name, brand: brand.trim() === "" ? null : brand, unit, amountX10, barcode: barcode.trim() === "" ? null : barcode, gramsPerPieceX10: pieceX10, kcalX100: parsed.kcalX100 as number | null,
+        proteinX100: parsed.proteinX100 as number | null, fatX100: parsed.fatX100 as number | null, carbsX100: parsed.carbsX100 as number | null, extraNutrients };
       const created = foodId === undefined ? await foods.create(input) : await foods.update(foodId, revision, input);
       onDirtyChange?.(false);
       onSaved(created);
@@ -142,6 +171,9 @@ export function FoodEditorScreen({ foods, foodId, initialName = "", detailsReque
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {error !== null ? <InlineNotice kind="error">{error}</InlineNotice> : null}
+      {ocr !== undefined && photos !== undefined ? <NutritionLabelScanDialog ocr={ocr} photos={photos} initiallyOpen={scanOnOpen} disabled={busy}
+        hasValues={foodId !== undefined || Object.values(values).some((value) => value.trim() !== "") || Object.values(extra).some((value) => value.trim() !== "") || custom.some((row) => row.value.trim() !== "")}
+        previousText={`На ${amount} ${units.find((item) => item.id === unit)?.label ?? ""}: К ${kcalText || "—"}, Б ${values.protein || "—"}, Ж ${values.fat || "—"}, У ${values.carbs || "—"}`} onApply={applyLabel} /> : null}
       {foodId === undefined ? <>
       <TextField label="Название" value={name} onChangeText={setName} required autoCapitalize="sentences" />
       <AppButton compact variant="ghost" label={details ? "Скрыть дополнительные поля" : "Марка, штрихкод и масса штуки"} onPress={() => setDetails(!details)} />
@@ -164,9 +196,10 @@ export function FoodEditorScreen({ foods, foodId, initialName = "", detailsReque
       </View>
       <View style={styles.macroRow}>
         <View style={styles.cell}><TextField label="Углеводы, г" value={values.carbs} onChangeText={(carbs) => setValues({ ...values, carbs })} keyboardType="decimal-pad" /></View>
-        <View style={styles.cell}><TextField label={kcalAuto ? "Калории (авто)" : "Калории, ккал"} value={kcalText} onChangeText={(kcal) => { setValues({ ...values, kcal }); setKcalManual(kcal.trim() !== ""); }} keyboardType="decimal-pad" /></View>
+        <View style={styles.cell}><TextField label={kcalAuto ? "Калории (авто)" : "Калории, ккал"} value={kcalText} onChangeText={(kcal) => { setValues({ ...values, kcal }); setKcalManual(true); }} keyboardType="decimal-pad" /></View>
       </View>
-      <Text style={[styles.hint, { color: colors.textSecondary }]}>1 г белка = 4 ккал, жира = 9, углеводов = 4. Своё число калорий заменит авторасчёт.</Text>
+      <Text style={[styles.hint, { color: colors.textSecondary }]}>1 г белка = 4 ккал, жира = 9, углеводов = 4. Значение с этикетки сохраняется отдельно от расчёта.</Text>
+      {kcalManual ? <AppButton compact variant="ghost" label="Рассчитать калории по БЖУ" disabled={busy} onPress={() => setKcalManual(false)} /> : null}
       {GROUPS.map((group) => <View key={group.id} style={styles.group}>
         <Text style={[styles.label, { color: colors.textPrimary }]}>{group.id === "fat" ? "Жир, г" : group.title}</Text>
         {group.id === "fat" ? <View style={styles.macroRow}>

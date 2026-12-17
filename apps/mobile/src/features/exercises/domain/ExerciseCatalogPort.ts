@@ -4,12 +4,15 @@ import type { CatalogEntry, CustomExerciseInput } from "./ExerciseRules.ts";
 /** Владелец выполнения проверяет историю внутри той же транзакции, в которой каталог меняет профиль. */
 export interface ExerciseHistoryGuard<Tx> {
   hasFacts(tx: Tx, exerciseId: string): Promise<boolean>;
+  previewSides?(tx: Tx, exerciseId: string): Promise<Readonly<{ sets: number; dropSets: number }>>;
+  convertToSides?(tx: Tx, exerciseId: string): Promise<readonly Readonly<{ clientId: string; programId: string }>[]>;
+  notifyConverted?(slots: readonly Readonly<{ clientId: string; programId: string }>[]): void;
 }
 
 /**
  * Exercise Registry (Feature 08, §39): системные упражнения из снимка RepDB, свои упражнения и личный слой.
  * Ошибки: EXERCISE_NAME_INVALID, EXERCISE_CATEGORY_REQUIRED, EXERCISE_PROFILE_REQUIRED, EXERCISE_NOT_FOUND,
- * EXERCISE_STALE, EXERCISE_SYSTEM_READ_ONLY, EXERCISE_PROFILE_IN_USE, EXERCISE_HISTORY_UNAVAILABLE.
+ * EXERCISE_STALE, EXERCISE_SYSTEM_READ_ONLY, EXERCISE_PROFILE_IN_USE, EXERCISE_SIDES_IN_USE, EXERCISE_HISTORY_UNAVAILABLE.
  */
 export interface ExerciseCatalogPort {
   meta(): SystemCatalogMeta;
@@ -23,6 +26,7 @@ export interface ExerciseCatalogPort {
   get(id: string): Promise<CatalogEntry | null>;
   createCustom(input: CustomExerciseInput, now?: Date): Promise<ExerciseDefinition>;
   updateCustom(id: string, expectedRevision: number, input: CustomExerciseInput, now?: Date): Promise<ExerciseDefinition>;
+  previewSidesConversion(id: string): Promise<Readonly<{ sets: number; dropSets: number }>>;
   /** Ревизия своего упражнения для CAS (у системного — null). */
   revisionOf(id: string): Promise<number | null>;
   archiveCustom(id: string, now?: Date): Promise<void>;

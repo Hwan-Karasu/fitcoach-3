@@ -1,3 +1,4 @@
+import { formatNutrientX100, parseNutrientX100 } from "../domain/NutrientPrecision.ts";
 import { useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pencil } from "lucide-react-native";
@@ -6,19 +7,19 @@ import { usePrototypeTheme } from "../../../shared/ui/theme/PrototypeThemeProvid
 import { fonts } from "../../../shared/ui/theme/typography.ts";
 import { MEAL_SLOTS, type DiaryEntry, type MealSlot } from "../domain/DiaryModel.ts";
 import { effectiveNutrients } from "../domain/DiaryRules.ts";
-import { kcalFromMacrosX10 } from "../domain/EnergyRules.ts";
+import { kcalFromMacrosX100 } from "../domain/EnergyRules.ts";
 import { planOverride, type FieldEdits } from "../domain/EntryEditRules.ts";
 import { NUTRIENT_KEYS, type NutrientKey, type Nutrients } from "../domain/FoodModel.ts";
 import { formatDecimalX10, parseDecimalX10, scaleNutrients } from "../domain/FoodRules.ts";
 import { slotLabels, unitLabels } from "./nutritionFormat.ts";
 import { scrim } from "../../../shared/ui/theme/style.ts";
 
-const labels: Readonly<Record<NutrientKey, string>> = { kcalX10: "Калории, ккал", proteinX10: "Белки, г", fatX10: "Жиры, г", carbsX10: "Углеводы, г" };
+const labels: Readonly<Record<NutrientKey, string>> = { kcalX100: "Калории, ккал", proteinX100: "Белки, г", fatX100: "Жиры, г", carbsX100: "Углеводы, г" };
 type Texts = Readonly<Record<NutrientKey, string>>;
 type Touched = Readonly<Record<NutrientKey, boolean>>;
-const NONE_TOUCHED: Touched = { kcalX10: false, proteinX10: false, fatX10: false, carbsX10: false };
-const EMPTY_TEXTS: Texts = { kcalX10: "", proteinX10: "", fatX10: "", carbsX10: "" };
-const show = (value: number | null) => value === null ? "" : formatDecimalX10(value);
+const NONE_TOUCHED: Touched = { kcalX100: false, proteinX100: false, fatX100: false, carbsX100: false };
+const EMPTY_TEXTS: Texts = { kcalX100: "", proteinX100: "", fatX100: "", carbsX100: "" };
+const show = (value: number | null) => value === null ? "" : formatNutrientX100(value);
 
 /**
  * Редактор добавленной записи (UX v1.1, NUT-FS-27…34): количество, приём пищи, К/Б/Ж/У **этой порции**, «Сохранить», «Удалить». Правка пищевой ценности относится только к этой записи:
@@ -53,16 +54,16 @@ export function EntryEditorDialog({ entry, onClose, onSave, onRemove, onEditSour
   const effective = useMemo<Nutrients | null>(() => {
     if (entry === null) return null;
     const { basis, perBasis } = entry.snapshot;
-    try { return effectiveNutrients(scaleNutrients({ ...basis, ...perBasis }, quantity), entry.override ?? null, quantity); } catch { return entry.snapshot.eaten; }
+    try { return effectiveNutrients(scaleNutrients({ ...basis, ...perBasis }, quantity, quantity === entry.snapshot.quantityX10 ? entry.snapshot.rounding : undefined), entry.override ?? null, quantity, quantity === entry.snapshot.quantityX10 ? entry.snapshot.rounding : undefined); } catch { return entry.snapshot.eaten; }
   }, [entry, quantity]);
 
-  const macrosTouched = touched.proteinX10 || touched.fatX10 || touched.carbsX10;
+  const macrosTouched = touched.proteinX100 || touched.fatX100 || touched.carbsX100;
   const valueOf = (key: NutrientKey): string => touched[key] ? fields[key] : show(effective === null ? null : effective[key]);
   /** Калории считаются сами, пока тренер правит Б/Ж/У и не вводил калории вручную. */
-  const autoKcal = !touched.kcalX10 && macrosTouched
-    ? kcalFromMacrosX10({ proteinX10: parseDecimalX10(valueOf("proteinX10")), fatX10: parseDecimalX10(valueOf("fatX10")), carbsX10: parseDecimalX10(valueOf("carbsX10")) }) : null;
-  const shownText = (key: NutrientKey) => key === "kcalX10" && autoKcal !== null ? show(autoKcal) : valueOf(key);
-  const changed = entry !== null && (macrosTouched || touched.kcalX10 || entry.override != null);
+  const autoKcal = !touched.kcalX100 && macrosTouched
+    ? kcalFromMacrosX100({ proteinX100: parseNutrientX100(valueOf("proteinX100")), fatX100: parseNutrientX100(valueOf("fatX100")), carbsX100: parseNutrientX100(valueOf("carbsX100")) }) : null;
+  const shownText = (key: NutrientKey) => key === "kcalX100" && autoKcal !== null ? show(autoKcal) : valueOf(key);
+  const changed = entry !== null && (macrosTouched || touched.kcalX100 || entry.override != null);
 
   const toggleSlot = (id: MealSlot) => setSlots((current) => current.includes(id) ? (current.length === 1 ? current : current.filter((value) => value !== id)) : [...current, id]);
   const edit = (key: NutrientKey, value: string) => { setFields({ ...fields, [key]: value }); setTouched({ ...touched, [key]: true }); setError(null); };
@@ -70,7 +71,7 @@ export function EntryEditorDialog({ entry, onClose, onSave, onRemove, onEditSour
     if (entry === null) return;
     setFields(EMPTY_TEXTS);
     // Все ранее правленные показатели помечаются тронутыми и пустыми — `planOverride` вернёт «CLEAR».
-    setTouched({ kcalX10: entry.override?.values.kcalX10 != null, proteinX10: entry.override?.values.proteinX10 != null, fatX10: entry.override?.values.fatX10 != null, carbsX10: entry.override?.values.carbsX10 != null });
+    setTouched({ kcalX100: entry.override?.values.kcalX100 != null, proteinX100: entry.override?.values.proteinX100 != null, fatX100: entry.override?.values.fatX100 != null, carbsX100: entry.override?.values.carbsX100 != null });
     setError(null);
   };
 
@@ -84,12 +85,12 @@ export function EntryEditorDialog({ entry, onClose, onSave, onRemove, onEditSour
   const save = () => {
     if (entry === null) return;
     if (parsedQuantity === null || parsedQuantity <= 0) { setError("Введите количество, например 150 или 1,5."); return; }
-    const edits = {} as Record<NutrientKey, { touched: boolean; valueX10: number | null }>;
+    const edits = {} as Record<NutrientKey, { touched: boolean; valueX100: number | null }>;
     for (const key of NUTRIENT_KEYS) {
-      const isTouched = touched[key] || (key === "kcalX10" && autoKcal !== null);
-      const raw = key === "kcalX10" && autoKcal !== null ? show(autoKcal) : fields[key];
-      if (isTouched && raw.trim() !== "" && parseDecimalX10(raw) === null) { setError(`${labels[key].split(",")[0]}: число не более чем с одним знаком после запятой, например 12,5.`); return; }
-      edits[key] = { touched: isTouched, valueX10: isTouched && raw.trim() !== "" ? parseDecimalX10(raw) : null };
+      const isTouched = touched[key] || (key === "kcalX100" && autoKcal !== null);
+      const raw = key === "kcalX100" && autoKcal !== null ? show(autoKcal) : fields[key];
+      if (isTouched && raw.trim() !== "" && parseNutrientX100(raw) === null) { setError(`${labels[key].split(",")[0]}: число не более чем с двумя знаками после запятой, например 12,5.`); return; }
+      edits[key] = { touched: isTouched, valueX100: isTouched && raw.trim() !== "" ? parseNutrientX100(raw) : null };
     }
     let override: Nutrients | "CLEAR" | null;
     try { override = planOverride(entry, parsedQuantity, edits as FieldEdits); } catch { setError("Не удалось разобрать значения."); return; }
@@ -123,13 +124,13 @@ export function EntryEditorDialog({ entry, onClose, onSave, onRemove, onEditSour
             </View>
             {changed ? <Text style={[styles.meta, { color: colors.accentInk }]}>Питательность изменена для этой записи</Text> : null}
             <View style={styles.row}>
-              {(["proteinX10", "fatX10", "carbsX10"] as const).map((key) => (
+              {(["proteinX100", "fatX100", "carbsX100"] as const).map((key) => (
                 <View key={key} style={styles.cell}>
                   <TextField label={labels[key]} value={shownText(key)} keyboardType="decimal-pad" disabled={busy} onChangeText={(value) => edit(key, value)} />
                 </View>
               ))}
             </View>
-            <TextField label={autoKcal !== null ? "Калории, ккал (авто)" : labels.kcalX10} value={shownText("kcalX10")} keyboardType="decimal-pad" disabled={busy} onChangeText={(value) => edit("kcalX10", value)} />
+            <TextField label={autoKcal !== null ? "Калории, ккал (авто)" : labels.kcalX100} value={shownText("kcalX100")} keyboardType="decimal-pad" disabled={busy} onChangeText={(value) => edit("kcalX100", value)} />
             {entry?.override != null ? <AppButton compact variant="secondary" label="Вернуть значения каталога" disabled={busy} onPress={revertToCatalog} /> : null}
           </ScrollView>
           {confirmRemove ? <>

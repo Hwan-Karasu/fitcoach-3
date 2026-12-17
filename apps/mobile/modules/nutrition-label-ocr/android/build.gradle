@@ -1,0 +1,49 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.nutritionocr'
+version = '0.0.1'
+
+def ocrLanguages = providers.gradleProperty('nutritionOcrBenchLanguages').getOrElse('rus+eng')
+if (!(ocrLanguages in ['rus+eng', 'eng+rus'])) throw new GradleException('Unsupported nutrition OCR language order')
+def ocrPreparation = providers.gradleProperty('nutritionOcrBenchPreparation').getOrElse('default')
+if (!(ocrPreparation in ['default', 'deskew-sauvola'])) throw new GradleException('Unsupported nutrition OCR benchmark preparation')
+def bestDirectory = providers.gradleProperty('nutritionOcrBenchBestDirectory').orNull
+def modelFamily = bestDirectory == null ? 'fast' : 'best'
+def modelHashes = modelFamily == 'fast' ? [
+  eng: '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2',
+  rus: 'e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225',
+] : [
+  eng: '8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba',
+  rus: 'b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6',
+]
+if (bestDirectory != null && !modelHashes.every { language, expected ->
+  def asset = new File(bestDirectory, "tessdata/${language}.traineddata")
+  asset.isFile() && java.security.MessageDigest.getInstance('SHA-256').digest(asset.bytes).encodeHex().toString() == expected
+}) throw new GradleException('Nutrition OCR benchmark models are missing or differ from the pinned assets')
+
+android {
+  namespace 'expo.modules.nutritionocr'
+  buildFeatures { buildConfig = true }
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.1'
+    buildConfigField 'String', 'OCR_LANGUAGES', "\"${ocrLanguages}\""
+    buildConfigField 'boolean', 'OCR_BENCH_DESKEW_SAUVOLA', (ocrPreparation == 'deskew-sauvola').toString()
+    buildConfigField 'String', 'OCR_MODEL', "\"${modelFamily}-4.1.0\""
+    buildConfigField 'String', 'OCR_ENG_SHA256', "\"${modelHashes.eng}\""
+    buildConfigField 'String', 'OCR_RUS_SHA256', "\"${modelHashes.rus}\""
+  }
+  if (bestDirectory != null) {
+    sourceSets.debug.assets.srcDir(bestDirectory)
+    sourceSets.release.assets.srcDir(bestDirectory)
+  }
+  androidResources { noCompress += ['traineddata'] }
+}
+
+dependencies {
+  implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+  implementation 'androidx.exifinterface:exifinterface:1.4.1'
+}

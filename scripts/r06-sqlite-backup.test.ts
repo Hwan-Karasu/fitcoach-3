@@ -20,6 +20,8 @@ import { DevRecipeCatalogRepository } from "../apps/mobile/src/features/nutritio
 import { DevNutritionDiaryRepository } from "../apps/mobile/src/features/nutrition/data/DevNutritionDiaryRepository.ts";
 import { snapshotOfFood } from "../apps/mobile/src/features/nutrition/domain/FoodSnapshot.ts";
 import { DevTrainingExecutionRepository } from "../apps/mobile/src/features/training/execution/data/DevTrainingExecutionRepository.ts";
+import { DevExerciseCatalogRepository } from "../apps/mobile/src/features/exercises/data/DevExerciseCatalogRepository.ts";
+import type { SystemCatalog } from "../apps/mobile/src/features/exercises/domain/ExerciseModel.ts";
 
 const NOW = new Date("2026-10-20T09:00:00.000Z");
 const metadata = () => ({ backupId: randomUUID(), createdAt: NOW.toISOString() });
@@ -49,7 +51,7 @@ async function seed(shared: SharedSqliteDatabase) {
     await measurements.record(client.id, { type: "WAIST", valueX100: 8100, localDate: "2026-10-19", localMinute: 540 }, NOW);
     await settings.saveAppearance({ themeId: "slate-blue", accentId: null });
     const food = await foods.create({ name: "Synthetic food", brand: null, unit: "G", amountX10: 1000,
-      kcalX10: 1000, proteinX10: 100, fatX10: 20, carbsX10: 120 }, NOW);
+      kcalX100: 10000, proteinX100: 1000, fatX100: 200, carbsX100: 1200 }, NOW);
     await recipes.create({ name: "Synthetic recipe", servingsX10: 20, cookedMassX10: 2000,
       ingredients: [{ foodId: food.id, quantityX10: 1000 }] }, NOW);
     await diary.addEntry(client.id, { localDate: "2026-10-20", slot: "BREAKFAST", snapshot: snapshotOfFood(food, 1000) }, NOW);
@@ -60,6 +62,46 @@ async function seed(shared: SharedSqliteDatabase) {
     return { clientId: client.id };
   } finally { for (const store of stores.reverse()) await store.close(); }
 }
+
+test("WORKOUT-CUSTOM-SIDES: .atbackup сохраняет раздельный учёт своих упражнений, включая архивные", async () => {
+  const f = await fixture();
+  const system: SystemCatalog = { exercises: [], meta: { provider: "REPDB", datasetName: "synthetic", datasetSchemaVersion: 3,
+    sourceSha256: "0", importedAt: NOW.toISOString(), license: "synthetic", attribution: "synthetic", count: 0, missingRuNames: 0 } };
+  const clients = new DevClientRepository(f.shared, WS, []);
+  const execution = new DevTrainingExecutionRepository(f.shared, WS);
+  const exercises = new DevExerciseCatalogRepository(f.shared, WS, system, execution.exerciseHistoryGuard);
+  try {
+    await clients.initialize(); await execution.initialize(); await exercises.initialize();
+    const input = { name: "Synthetic sides", bodyPart: "chest" as const, equipment: null, trackingProfile: "LOAD_REPS" as const };
+    const sided = await exercises.createCustom({ ...input, unilateral: true });
+    const ordinary = await exercises.createCustom(input);
+    const client = await clients.create({ displayName: "Synthetic backup sides" });
+    const slot = { clientId: client.id, programId: "synthetic-program", weekIndex: 1, plannedWorkoutId: "workout-sides" };
+    const values = (reps: number, loadGrams: number) => ({ reps, loadGrams, durationSec: null, distanceM: null });
+    await execution.saveSet({ slot, plannedExerciseId: "pe", exerciseId: ordinary.id, plannedSetId: "drop", position: 0,
+      metrics: ["load", "reps"], values: values(10, 50_000), drops: [values(8, 40_000)], rpe: 8,
+      setType: "DROP", expectedRevision: null }, NOW);
+    const converted = await exercises.updateCustom(ordinary.id, 1, { ...input, unilateral: true });
+    const archived = await exercises.createCustom({ ...input, unilateral: true });
+    await exercises.archiveCustom(archived.id);
+    await exercises.close(); await execution.close(); await clients.close();
+    const source = new DatabaseSync(f.file);
+    try { await createSqliteBackup(source, f.partial, f.destination, metadata()); } finally { source.close(); }
+    await prepareBackupForRestore(f.destination, f.staging);
+    const restoredShared = new SharedSqliteDatabase(async () => nodeSqlitePort(new DatabaseSync(f.staging)));
+    const restored = new DevExerciseCatalogRepository(restoredShared, WS, system);
+    const restoredExecution = new DevTrainingExecutionRepository(restoredShared, WS);
+    try {
+      await restored.initialize(); await restoredExecution.initialize();
+      assert.deepEqual((await restored.get(sided.id))!.definition, sided);
+      assert.deepEqual((await restored.get(ordinary.id))!.definition, converted);
+      assert.deepEqual((await restored.listArchived()).map((entry) => entry.definition), [archived]);
+      const fact = (await restoredExecution.getWorkout(slot)).facts.get("drop")!;
+      assert.deepEqual(fact.sides?.left.drops, [values(8, 40_000)]);
+      assert.deepEqual(fact.sides?.right.drops, [values(8, 40_000)]);
+    } finally { await restoredExecution.close(); await restored.close(); }
+  } finally { await exercises.close(); await execution.close(); await clients.close(); f.cleanup(); }
+});
 
 test("P01 native .atbackup preserves navigation links including archived participants", async () => {
   const f = await fixture();
@@ -98,7 +140,23 @@ test("P01 native .atbackup preserves navigation links including archived partici
 test("R06 single real SQLite .atbackup roundtrips populated facts/settings and stays independent of source", async () => {
   const f = await fixture();
   try {
-    await seed(f.shared);
+    const { clientId } = await seed(f.shared);
+    const plans = new DevTrainingPlansRepository(f.shared, WS);
+    const execution = new DevTrainingExecutionRepository(f.shared, WS);
+    const context = { weekId: "simple:1", weekType: "base", workoutLineage: "day", exerciseLineage: "bench",
+      onlyWorkout: true, onlyExercise: true, range: [6, 8] as const };
+    try {
+      await plans.initialize(); await execution.initialize();
+      const program = await plans.createSimpleProgram(clientId, { title: "History", plan: { weeks: 2, workouts: [
+        { id: "day", title: "Day", exercises: [{ id: "bench", exerciseId: "sys:synthetic-catalog-id", restSec: null,
+          instruction: null, rir: null, sets: [{ id: "set", reps: 6, repsMax: 8, loadGrams: null, durationSec: null, distanceM: null }] }] },
+      ] } }, NOW);
+      await plans.setHistoryMode(clientId, program.id, "REP_RANGE");
+      await execution.saveSet({ slot: { clientId, programId: program.id, weekIndex: 1, plannedWorkoutId: "day" },
+        plannedExerciseId: "bench", exerciseId: "sys:synthetic-catalog-id", plannedSetId: "set", position: 0, metrics: ["load", "reps"],
+        values: { reps: 7, loadGrams: 40_000, durationSec: null, distanceM: null }, drops: [], rpe: null,
+        setType: "NORMAL", expectedRevision: null, historyContext: context }, NOW);
+    } finally { await execution.close(); await plans.close(); }
     const source = new DatabaseSync(f.file);
     const sourceBytes = readFileSync(f.file);
     const expected = canonicalContentSha256(source);
@@ -121,6 +179,8 @@ test("R06 single real SQLite .atbackup roundtrips populated facts/settings and s
       assert.equal(canonicalContentSha256(staged), expected);
       assert.equal(staged.prepare("SELECT count(*) AS n FROM body_measurements").get()?.n, 2);
       assert.equal(staged.prepare("SELECT count(*) AS n FROM food_diary_entries").get()?.n, 1);
+      assert.equal(staged.prepare("SELECT history_mode FROM training_programs WHERE title = 'History'").get()?.history_mode, "REP_RANGE");
+      assert.deepEqual(JSON.parse(String(staged.prepare("SELECT history_context FROM training_performed_sets WHERE planned_set_id = 'set'").get()?.history_context)), context);
     } finally { staged.close(); }
     assert.deepEqual(readFileSync(f.destination), originalBackup);
   } finally { f.cleanup(); }

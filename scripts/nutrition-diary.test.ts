@@ -22,13 +22,13 @@ const NOW = new Date("2026-10-20T10:00:00.000Z");
 const DAY = "2026-10-20";
 
 /** На 100 г: 360 ккал, Б 12,5, Ж 6,2, У 60. */
-const OATS: FoodProduct = { id: "food-oats", name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600,
+const OATS: FoodProduct = { id: "food-oats", name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000,
   revision: 1, archivedAt: null };
 /** На 100 мл: 52 ккал, Б 3, Ж 2,5, У 4,7. */
-const MILK: FoodProduct = { id: "food-milk", name: "Молоко", brand: null, unit: "ML", amountX10: 1000, kcalX10: 520, proteinX10: 30, fatX10: 25, carbsX10: 47,
+const MILK: FoodProduct = { id: "food-milk", name: "Молоко", brand: null, unit: "ML", amountX10: 1000, kcalX100: 5200, proteinX100: 300, fatX100: 250, carbsX100: 470,
   revision: 1, archivedAt: null };
 /** Сахар без белка и жира. */
-const SUGAR: FoodProduct = { id: "food-sugar", name: "Сахар", brand: null, unit: "G", amountX10: 1000, kcalX10: 3870, proteinX10: null, fatX10: null, carbsX10: 998,
+const SUGAR: FoodProduct = { id: "food-sugar", name: "Сахар", brand: null, unit: "G", amountX10: 1000, kcalX100: 38700, proteinX100: null, fatX100: null, carbsX100: 9980,
   revision: 1, archivedAt: null };
 
 async function stores(participants = true) {
@@ -84,8 +84,8 @@ test("миграции v10→v14: старый ноль/null и override сох�
   await diary.initialize();
   try {
     const [old] = await diary.listEntries(client.id, DAY, DAY);
-    assert.equal(old?.revision, 3); assert.equal(old?.snapshot.perBasis.kcalX10, 0); assert.equal(old?.snapshot.eaten.kcalX10, 10);
-    assert.equal(old?.snapshot.eaten.proteinX10, null);
+    assert.equal(old?.revision, 3); assert.equal(old?.snapshot.perBasis.kcalX100, 0); assert.equal(old?.snapshot.eaten.kcalX100, 100);
+    assert.equal(old?.snapshot.eaten.proteinX100, null);
     const meal = await diary.createSavedMeal(client.id, { name: "Old copy", snapshots: [old!.snapshot] });
     await diary.rememberSearchQuery(client.id, "Old");
     await diary.initialize();
@@ -123,7 +123,7 @@ test("N02: редактор атомарен: масса + override + перен
     const entry = await diary.addEntry(client.id, { localDate: DAY, slot: "BREAKFAST", snapshot: snapshotOfFood(OATS, 500) });
     let events = 0;
     diary.subscribeCommittedChanges(() => { events += 1; });
-    const input = { quantityX10: 1500, slot: "DINNER" as const, override: { kcalX10: 1230, proteinX10: 0, fatX10: null, carbsX10: null } };
+    const input = { quantityX10: 1500, slot: "DINNER" as const, override: { kcalX100: 12300, proteinX100: 0, fatX100: null, carbsX100: null } };
     db.exec("CREATE TRIGGER synthetic_fail BEFORE UPDATE ON food_diary_entries WHEN NEW.slot = 'DINNER' BEGIN SELECT RAISE(ABORT, 'synthetic-failure'); END");
     await assert.rejects(diary.editEntry(client.id, entry.id, entry.revision, input), /synthetic-failure/u);
     assert.deepEqual((await diary.listEntries(client.id, DAY, DAY))[0], entry);
@@ -134,13 +134,13 @@ test("N02: редактор атомарен: масса + override + перен
     assert.equal(updated.revision, entry.revision + 1);
     assert.equal(updated.slot, "DINNER");
     assert.equal(updated.snapshot.quantityX10, 1500);
-    assert.equal(updated.snapshot.eaten.kcalX10, 1230);
-    assert.equal(updated.snapshot.eaten.proteinX10, 0);
+    assert.equal(updated.snapshot.eaten.kcalX100, 12300);
+    assert.equal(updated.snapshot.eaten.proteinX100, 0);
     assert.equal(events, 1);
     await assert.rejects(diary.editEntry(client.id, entry.id, entry.revision, input), code("DIARY_STALE"));
     const cleared = await diary.editEntry(client.id, entry.id, updated.revision, { ...input, override: "CLEAR" });
     assert.equal(cleared.override, null);
-    assert.equal(cleared.snapshot.eaten.kcalX10, 5400);
+    assert.equal(cleared.snapshot.eaten.kcalX100, 54000);
   } finally { await close(); }
 });
 
@@ -186,7 +186,7 @@ test("N02 §49.22: сумма дня — по записям; завтрак и 
     assert.deepEqual(entries.map((entry) => [entry.slot, entry.position, entry.snapshot.name]), [["BREAKFAST", 0, "Овсянка"], ["BREAKFAST", 1, "Молоко"]]);
     const summary = summarizeDay(DAY, entries);
     assert.equal(summary.state, "FOOD_RECORDED");
-    assert.deepEqual(summary.totals, { kcalX10: 2840, proteinX10: 123, fatX10: 81, carbsX10: 394 }, "овсянка 50 г + молоко 200 мл");
+    assert.deepEqual(summary.totals, { kcalX100: 28400, proteinX100: 1225, fatX100: 810, carbsX100: 3940 }, "овсянка 50 г + молоко 200 мл");
     assert.deepEqual(summary.bySlot.BREAKFAST, summary.totals);
     assert.equal(summary.bySlot.LUNCH, null, "пустой приём пищи — не нулевой");
   } finally { await close(); }
@@ -199,17 +199,17 @@ test("NUT-UX-PARITY-01: неизвестный белок в одной запи
     await diary.addEntry(client.id, { localDate: DAY, slot: "SNACK", snapshot: snapshotOfFood(OATS, 500) }, NOW);
     await diary.addEntry(client.id, { localDate: DAY, slot: "SNACK", snapshot: snapshotOfFood(SUGAR, 100) }, NOW);
     const totals = summarizeDay(DAY, await diary.listEntries(client.id, DAY, DAY)).totals;
-    assert.equal(totals.proteinX10, 63, "белок только от овсянки: 50 г × 12,5 г/100 г");
-    assert.equal(totals.kcalX10, 1800 + 387);
+    assert.equal(totals.proteinX100, 625, "белок только от овсянки: 50 г × 12,5 г/100 г");
+    assert.equal(totals.kcalX100, 18000 + 3870);
   } finally { await close(); }
 });
 
 test("NUT-UX-PARITY-01: продукт без калорий, но с Б/Ж/У — калории досчитываются 4/9/4 в приёме и дне", () => {
-  const eaten = { kcalX10: null, proteinX10: 100, fatX10: 50, carbsX10: 200 };
-  assert.equal(sumNutrients([eaten]).kcalX10, 1650, "10 г Б, 5 г Ж, 20 г У → 165 ккал");
-  assert.equal(sumNutrients([eaten, { kcalX10: 1000, proteinX10: null, fatX10: null, carbsX10: null }]).kcalX10, 2650);
-  assert.equal(sumNutrients([eaten, { kcalX10: 1000, proteinX10: null, fatX10: null, carbsX10: null }]).fatX10, 50, "неизвестные жиры второй записи — ноль");
-  assert.deepEqual(sumNutrients([{ kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null }]), { kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null });
+  const eaten = { kcalX100: null, proteinX100: 1000, fatX100: 500, carbsX100: 2000 };
+  assert.equal(sumNutrients([eaten]).kcalX100, 16500, "10 г Б, 5 г Ж, 20 г У → 165 ккал");
+  assert.equal(sumNutrients([eaten, { kcalX100: 10000, proteinX100: null, fatX100: null, carbsX100: null }]).kcalX100, 26500);
+  assert.equal(sumNutrients([eaten, { kcalX100: 10000, proteinX100: null, fatX100: null, carbsX100: null }]).fatX100, 500, "неизвестные жиры второй записи — ноль");
+  assert.deepEqual(sumNutrients([{ kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null }]), { kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null });
 });
 
 test("N02 §49.22.1: вода — отдельный факт; день только с водой не «с учётом», удаление последней еды оставляет воду", async () => {
@@ -239,7 +239,7 @@ test("N02 §49.5.2: правка количества пересчитывает
     const entry = await diary.addEntry(client.id, { localDate: DAY, slot: "DINNER", snapshot: snapshotOfFood(OATS, 500) }, NOW);
     const doubled = await edit(diary, client.id, entry, 1, { quantityX10: 1000 });
     assert.deepEqual([doubled.revision, doubled.snapshot.quantityX10], [2, 1000]);
-    assert.deepEqual(doubled.snapshot.eaten, { kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 }, "100 г по значениям снимка");
+    assert.deepEqual(doubled.snapshot.eaten, { kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 }, "100 г по значениям снимка");
     assert.equal(doubled.snapshot.name, "Овсянка");
     await assert.rejects(edit(diary, client.id, entry, 1, { quantityX10: 700 }), code("DIARY_STALE"));
     await assert.rejects(edit(diary, client.id, entry, 2, { quantityX10: 0 }), code("INVALID_PORTION"));
@@ -251,9 +251,9 @@ test("N02 запись: итог из вызывающего не берётся
   const { clients, diary, close } = await stores();
   try {
     const client = await clients.create({ displayName: "SyntheticA" });
-    const forged = { ...snapshotOfFood(OATS, 500), eaten: { kcalX10: 1, proteinX10: 1, fatX10: 1, carbsX10: 1 } };
+    const forged = { ...snapshotOfFood(OATS, 500), eaten: { kcalX100: 10, proteinX100: 10, fatX100: 10, carbsX100: 10 } };
     const saved = await diary.addEntry(client.id, { localDate: DAY, slot: "BREAKFAST", snapshot: forged }, NOW);
-    assert.equal(saved.snapshot.eaten.kcalX10, 1800);
+    assert.equal(saved.snapshot.eaten.kcalX100, 18000);
     const good = snapshotOfFood(OATS, 500);
     await assert.rejects(diary.addEntry(client.id, { localDate: "2026-02-30", slot: "LUNCH", snapshot: good }, NOW), code("DIARY_DATE_INVALID"));
     await assert.rejects(diary.addEntry(client.id, { localDate: DAY, slot: "BRUNCH" as never, snapshot: good }, NOW), code("DIARY_SLOT_INVALID"));
@@ -448,27 +448,27 @@ test("NUT-FS-27…30, 33: ручная правка К/Б/Ж/У только у 
     const twin = await diary.addEntry(a.id, { localDate: DAY, slot: "LUNCH", snapshot: snapshotOfFood(OATS, 500) }, NOW);
     const other = await diary.addEntry(b.id, { localDate: DAY, slot: "BREAKFAST", snapshot: snapshotOfFood(OATS, 500) }, NOW);
     assert.equal(mine.override ?? null, null);
-    assert.deepEqual(mine.snapshot.eaten, { kcalX10: 1800, proteinX10: 63, fatX10: 31, carbsX10: 300 }, "50 г овсянки по каталогу");
+    assert.deepEqual(mine.snapshot.eaten, { kcalX100: 18000, proteinX100: 625, fatX100: 310, carbsX100: 3000 }, "50 г овсянки по каталогу");
 
-    const edited = await edit(diary, a.id, mine, mine.revision, { override: { kcalX10: 2000, proteinX10: null, fatX10: null, carbsX10: 250 } });
-    assert.deepEqual(edited.snapshot.eaten, { kcalX10: 2000, proteinX10: 63, fatX10: 31, carbsX10: 250 }, "изменены только калории и углеводы, остальное — по каталогу");
-    assert.deepEqual(edited.catalogEaten, { kcalX10: 1800, proteinX10: 63, fatX10: 31, carbsX10: 300 }, "значения каталога доступны для «Вернуть»");
-    assert.deepEqual(edited.override, { baseQuantityX10: 500, values: { kcalX10: 2000, proteinX10: null, fatX10: null, carbsX10: 250 } });
+    const edited = await edit(diary, a.id, mine, mine.revision, { override: { kcalX100: 20000, proteinX100: null, fatX100: null, carbsX100: 2500 } });
+    assert.deepEqual(edited.snapshot.eaten, { kcalX100: 20000, proteinX100: 625, fatX100: 310, carbsX100: 2500 }, "изменены только калории и углеводы, остальное — по каталогу");
+    assert.deepEqual(edited.catalogEaten, { kcalX100: 18000, proteinX100: 625, fatX100: 310, carbsX100: 3000 }, "значения каталога доступны для «Вернуть»");
+    assert.deepEqual(edited.override, { baseQuantityX10: 500, values: { kcalX100: 20000, proteinX100: null, fatX100: null, carbsX100: 2500 } });
     assert.equal(edited.revision, mine.revision + 1);
     assert.deepEqual(edited.snapshot.perBasis, mine.snapshot.perBasis, "снимок продукта не переписан");
 
     const day = await diary.listEntries(a.id, DAY, DAY);
     assert.deepEqual(day.find((entry) => entry.id === twin.id)?.snapshot.eaten, twin.snapshot.eaten, "соседняя запись того же продукта не изменилась");
     assert.deepEqual((await diary.listEntries(b.id, DAY, DAY))[0]?.snapshot.eaten, other.snapshot.eaten, "запись другого клиента не изменилась");
-    assert.equal(summarizeDay(DAY, day).totals.kcalX10, 2000 + 1800, "итог дня считается по значениям записи");
+    assert.equal(summarizeDay(DAY, day).totals.kcalX100, 20000 + 18000, "итог дня считается по значениям записи");
 
     const doubled = await edit(diary, a.id, mine, edited.revision, { quantityX10: 1000 });
-    assert.deepEqual(doubled.snapshot.eaten, { kcalX10: 4000, proteinX10: 125, fatX10: 62, carbsX10: 500 }, "масса ×2 — правка масштабируется пропорционально: 2000→4000, 250→500");
-    assert.deepEqual(doubled.catalogEaten, { kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 });
+    assert.deepEqual(doubled.snapshot.eaten, { kcalX100: 40000, proteinX100: 1250, fatX100: 620, carbsX100: 5000 }, "масса ×2 — правка масштабируется пропорционально: 2000→4000, 250→500");
+    assert.deepEqual(doubled.catalogEaten, { kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 });
 
     const reset = await edit(diary, a.id, doubled, doubled.revision, { override: "CLEAR" });
     assert.equal(reset.override ?? null, null);
-    assert.deepEqual(reset.snapshot.eaten, { kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 }, "значения каталога на текущую массу");
+    assert.deepEqual(reset.snapshot.eaten, { kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 }, "значения каталога на текущую массу");
     await assert.rejects(edit(diary, a.id, doubled, doubled.revision, { override: "CLEAR" }), code("DIARY_STALE"));
   } finally { await close(); }
 });
@@ -479,18 +479,18 @@ test("NUT-FS-34: правка проверяется — пустая, отри�
     const a = await clients.create({ displayName: "SyntheticA" });
     const b = await clients.create({ displayName: "SyntheticB" });
     const entry = await diary.addEntry(a.id, { localDate: DAY, slot: "SNACK", snapshot: snapshotOfFood(OATS, 500) }, NOW);
-    const none = { kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null };
+    const none = { kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null };
     await assert.rejects(edit(diary, a.id, entry, entry.revision, { override: none }), code("DIARY_OVERRIDE_INVALID"), "ничего не задано — это не правка");
-    await assert.rejects(edit(diary, a.id, entry, entry.revision, { override: { ...none, kcalX10: -1 } }), code("DIARY_OVERRIDE_INVALID"));
-    await assert.rejects(edit(diary, a.id, entry, entry.revision, { override: { ...none, kcalX10: 1.5 } }), code("DIARY_OVERRIDE_INVALID"));
-    await assert.rejects(edit(diary, b.id, entry, entry.revision, { override: { ...none, kcalX10: 100 } }), code("DIARY_STALE"), "чужая запись");
-    await assert.rejects(edit(diary, a.id, entry, entry.revision + 5, { override: { ...none, kcalX10: 100 } }), code("DIARY_STALE"));
-    const zero = await edit(diary, a.id, entry, entry.revision, { override: { ...none, fatX10: 0 } });
-    assert.equal(zero.snapshot.eaten.fatX10, 0, "явный ноль — осознанное значение, а не «нет данных»");
-    assert.equal(zero.snapshot.eaten.kcalX10, 1800, "не тронутое остаётся по каталогу");
-    const unknown = await diary.addEntry(a.id, { localDate: DAY, slot: "SNACK", snapshot: snapshotOfFood({ ...OATS, proteinX10: null }, 500) }, NOW);
-    const patched = await edit(diary, a.id, unknown, unknown.revision, { override: { ...none, kcalX10: 900 } });
-    assert.equal(patched.snapshot.eaten.proteinX10, null, "неизвестный белок остаётся неизвестным, не нулём");
+    await assert.rejects(edit(diary, a.id, entry, entry.revision, { override: { ...none, kcalX100: -1 } }), code("DIARY_OVERRIDE_INVALID"));
+    await assert.rejects(edit(diary, a.id, entry, entry.revision, { override: { ...none, kcalX100: 1.5 } }), code("DIARY_OVERRIDE_INVALID"));
+    await assert.rejects(edit(diary, b.id, entry, entry.revision, { override: { ...none, kcalX100: 1000 } }), code("DIARY_STALE"), "чужая запись");
+    await assert.rejects(edit(diary, a.id, entry, entry.revision + 5, { override: { ...none, kcalX100: 1000 } }), code("DIARY_STALE"));
+    const zero = await edit(diary, a.id, entry, entry.revision, { override: { ...none, fatX100: 0 } });
+    assert.equal(zero.snapshot.eaten.fatX100, 0, "явный ноль — осознанное значение, а не «нет данных»");
+    assert.equal(zero.snapshot.eaten.kcalX100, 18000, "не тронутое остаётся по каталогу");
+    const unknown = await diary.addEntry(a.id, { localDate: DAY, slot: "SNACK", snapshot: snapshotOfFood({ ...OATS, proteinX100: null }, 500) }, NOW);
+    const patched = await edit(diary, a.id, unknown, unknown.revision, { override: { ...none, kcalX100: 9000 } });
+    assert.equal(patched.snapshot.eaten.proteinX100, null, "неизвестный белок остаётся неизвестным, не нулём");
   } finally { await close(); }
 });
 
@@ -499,12 +499,12 @@ test("NUT-FS-33, 41: правка записи копируется вместе
   try {
     const client = await clients.create({ displayName: "SyntheticA" });
     const entry = await diary.addEntry(client.id, { localDate: PREV, slot: "BREAKFAST", snapshot: snapshotOfFood(OATS, 500) }, NOW);
-    const edited = await edit(diary, client.id, entry, entry.revision, { override: { kcalX10: 2000, proteinX10: null, fatX10: null, carbsX10: null } });
+    const edited = await edit(diary, client.id, entry, entry.revision, { override: { kcalX100: 20000, proteinX100: null, fatX100: null, carbsX100: null } });
     await diary.copyEntries(client.id, { fromDate: PREV, toDate: DAY, slot: "BREAKFAST", targetSlot: null, mode: "APPEND" }, NOW);
     const copy = (await diary.listEntries(client.id, DAY, DAY))[0]!;
     assert.deepEqual(copy.snapshot.eaten, edited.snapshot.eaten, "копия переносит фактическое значение, а не пересчитывает по каталогу");
     const moved = await edit(diary, client.id, copy, copy.revision, { slot: "DINNER" });
-    assert.equal(moved.snapshot.eaten.kcalX10, 2000);
+    assert.equal(moved.snapshot.eaten.kcalX100, 20000);
   } finally { await close(); }
 });
 
@@ -515,7 +515,7 @@ test("NUT-003: правка записи с копиями в другие пр�
     const entry = await diary.addEntry(client.id, { localDate: DAY, slot: "BREAKFAST", snapshot: snapshotOfFood(OATS, 500) });
     let events = 0;
     diary.subscribeCommittedChanges(() => { events += 1; });
-    const input = { quantityX10: 1000, slot: "BREAKFAST" as const, override: { kcalX10: null, proteinX10: 500, fatX10: null, carbsX10: null }, copyToSlots: ["LUNCH", "DINNER"] as const };
+    const input = { quantityX10: 1000, slot: "BREAKFAST" as const, override: { kcalX100: null, proteinX100: 5000, fatX100: null, carbsX100: null }, copyToSlots: ["LUNCH", "DINNER"] as const };
     db.exec("CREATE TRIGGER synthetic_fail BEFORE INSERT ON food_diary_entries WHEN NEW.slot = 'DINNER' BEGIN SELECT RAISE(ABORT, 'synthetic-failure'); END");
     await assert.rejects(diary.editEntry(client.id, entry.id, entry.revision, input), /synthetic-failure/u);
     assert.deepEqual(await diary.listEntries(client.id, DAY, DAY), [entry], "правки и копий нет");
@@ -528,8 +528,8 @@ test("NUT-003: правка записи с копиями в другие пр�
     for (const copy of rows.slice(1)) {
       assert.equal(copy.snapshot.quantityX10, 1000);
       assert.deepEqual(copy.override, updated.override, "правлен только белок, как у оригинала");
-      assert.equal(copy.snapshot.eaten.proteinX10, 500);
-      assert.equal(copy.snapshot.eaten.kcalX10, 3600, "калории по каталогу, не зафиксированы правкой");
+      assert.equal(copy.snapshot.eaten.proteinX100, 5000);
+      assert.equal(copy.snapshot.eaten.kcalX100, 36000, "калории по каталогу, не зафиксированы правкой");
     }
   } finally { await close(); }
 });
@@ -564,7 +564,7 @@ test("аудит NUT-009: узкое чтение для статистики д
     const b = await clients.create({ displayName: "SyntheticEatenB" });
     const plain = await diary.addEntry(a.id, { localDate: DAY, slot: "BREAKFAST", snapshot: snapshotOfFood(OATS, 750) }, NOW);
     const edited = await diary.addEntry(a.id, { localDate: DAY, slot: "LUNCH", snapshot: snapshotOfFood(SUGAR, 333) }, NOW);
-    await edit(diary, a.id, edited, edited.revision, { quantityX10: 500, override: { kcalX10: 2000, proteinX10: 7, fatX10: null, carbsX10: null } });
+    await edit(diary, a.id, edited, edited.revision, { quantityX10: 500, override: { kcalX100: 20000, proteinX100: 70, fatX100: null, carbsX100: null } });
     await diary.addEntry(a.id, { localDate: "2026-10-19", slot: "SNACK", snapshot: snapshotOfFood(MILK, 2500) }, NOW);
     await diary.addEntry(a.id, { localDate: "2026-10-25", slot: "SNACK", snapshot: snapshotOfFood(MILK, 2500) }, NOW);
     await diary.addEntry(b.id, { localDate: DAY, slot: "LUNCH", snapshot: snapshotOfFood(MILK, 2500) }, NOW);
@@ -573,7 +573,7 @@ test("аудит NUT-009: узкое чтение для статистики д
     assert.equal(light.length, 3, "граница диапазона и чужой клиент не входят");
     const key = (item: { localDate: string; slot: string }) => `${item.localDate}|${item.slot}`;
     assert.deepEqual(light.map((item) => [key(item), item.snapshot.eaten]).sort(), full.map((item) => [key(item), item.snapshot.eaten]).sort());
-    assert.equal(plain.snapshot.eaten.kcalX10, 2700);
+    assert.equal(plain.snapshot.eaten.kcalX100, 27000);
   } finally { await close(); }
 });
 

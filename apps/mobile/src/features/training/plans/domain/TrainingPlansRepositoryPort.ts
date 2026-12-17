@@ -1,3 +1,5 @@
+import type { ProgramHistoryMode } from "../../../../shared/training-transfer/TrainingHistory.ts";
+import type { HistoryWeek } from "./HistoryWeeks.ts";
 import type { ClientProgramLibrary, CreateProgramInput, TrainingProgram } from "./ProgramModel.ts";
 import type { ProgramTemplate, TemplatePayload } from "./TemplateModel.ts";
 import type { WeekType, BuilderMesocycleInput, NewMesocycleInput, NewPeriodizedProgramInput, PeriodizedPlan, WeekEditInput, WeekEditPreview, WeekEditResult } from "./PeriodizedModel.ts";
@@ -9,6 +11,7 @@ import type { CopyMesocycleInput } from "./PlanCopy.ts";
 import type { ClientPlacementOptions, GroupCopy, Placement } from "./Placement.ts";
 
 export interface TrainingPlansCommittedChange {
+  readonly historyOnly?: boolean;
   /** Клиенты, чья библиотека изменилась. */
   readonly clientIds: readonly string[];
   /**
@@ -140,7 +143,8 @@ export interface TrainingPlansRepositoryPort {
   findWorkout(clientId: string, programId: string, plannedWorkoutId: string, weekIndex?: number):
     Promise<Readonly<{ program: TrainingProgram; workout: PlannedWorkout;
       /** Same workout lineage in the immediately preceding week of the same cycle; null in week 1. */
-      previousWorkout?: PlannedWorkout | null }> | null>;
+      previousWorkout?: PlannedWorkout | null; historyWeeks?: readonly HistoryWeek[] }> | null>;
+  setHistoryMode(clientId: string, programId: string, mode: ProgramHistoryMode): Promise<void>;
   getSimpleWeeks(clientId: string, programId: string): Promise<readonly SimpleWeek[]>;
   getSimpleVersions(clientId: string, programId: string): Promise<readonly SimplePlanVersion[]>;
   previewSimpleWorkout(clientId: string, programId: string, expectedRevision: number, input: SimpleWorkoutEdit): Promise<WeekEditPreview>;

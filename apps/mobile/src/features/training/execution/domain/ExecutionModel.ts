@@ -1,3 +1,4 @@
+import type { HistorySetContext } from "../../../../shared/training-transfer/TrainingHistory.ts";
 /**
  * Дневник тренировки (Feature 10, §§48.23–48.84): одно выполнение на плановый слот, факты подходов
  * с устойчивой идентичностью. План (`plans/`) даёт контекст только для чтения.
@@ -43,6 +44,7 @@ export type Side = "L" | "R";
 /** Значения и отметка выполнения одной стороны. */
 export interface SideFact {
   readonly values: SetValues;
+  readonly drops?: readonly SetValues[];
   readonly confirmed: boolean;
   /** RPE этой стороны, 1–10 (левая и правая оцениваются отдельно); `null` — не указан. */
   readonly rpe: number | null;
@@ -80,6 +82,7 @@ export interface WorkoutSession extends WorkoutSlot {
 
 /** Факт подхода: одна строка на плановый подход в выполнении; ID не меняется при правках (§48.25). */
 export interface SetFact {
+  readonly historyContext?: HistorySetContext;
   readonly id: string;
   readonly plannedSetId: string;
   readonly plannedExerciseId: string;
@@ -122,6 +125,7 @@ export interface PreviousSet {
   readonly drops: readonly SetValues[];
   /** Засчитанные стороны прошлого подхода; незасчитанной стороны нет (§48.81 п. 3). */
   readonly sides: Readonly<{ left: SetValues | null; right: SetValues | null }> | null;
+  readonly sideDrops?: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }>;
   readonly date: string | null;
 }
 

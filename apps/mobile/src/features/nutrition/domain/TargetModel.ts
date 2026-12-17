@@ -2,10 +2,10 @@
 export const TARGET_METRICS = ["kcal", "protein", "fat", "carbs"] as const;
 export type TargetMetric = typeof TARGET_METRICS[number];
 
-/** Допустимый интервал, десятые доли (ккал×10 или г×10), границы включены; равные границы — точная цель как частный случай (§49.8.1). */
+/** Допустимый интервал, сотые доли (ккал×100 или г×100), границы включены; равные границы — точная цель как частный случай (§49.8.1). */
 export interface TargetRange {
-  readonly minX10: number;
-  readonly maxX10: number;
+  readonly minX100: number;
+  readonly maxX100: number;
 }
 
 /** Коридоры одного дня. `null` по показателю — цель по нему не задана (это не «0–0»). */

@@ -1,3 +1,4 @@
+import { roundNutrient, type PortionRounding } from "./NutrientPrecision.ts";
 import { isLocalDate } from "../../../shared/domain/LocalDate.ts";
 import { FOOD_BASIS_UNITS, type Nutrients } from "./FoodModel.ts";
 import { entryNutrients, sumNutrients } from "./EnergyRules.ts";
@@ -47,7 +48,8 @@ export function normalizeSnapshot(snapshot: FoodSnapshot): FoodSnapshot {
   if (name === "" || (snapshot.source.kind !== "FOOD" && snapshot.source.kind !== "RECIPE") || snapshot.source.id === ""
     || !FOOD_BASIS_UNITS.includes(snapshot.basis.unit)) fail("DIARY_SNAPSHOT_INVALID");
   assertQuantity(snapshot.quantityX10);
-  const eaten = scaleNutrients({ ...snapshot.basis, ...snapshot.perBasis }, snapshot.quantityX10);
+  if (snapshot.rounding !== undefined && snapshot.rounding !== "TENTHS" && snapshot.rounding !== "HUNDREDTHS") fail("DIARY_SNAPSHOT_INVALID");
+  const eaten = scaleNutrients({ ...snapshot.basis, ...snapshot.perBasis }, snapshot.quantityX10, snapshot.rounding);
   return { ...snapshot, name, eaten };
 }
 
@@ -75,21 +77,21 @@ export function accountedDates(entries: readonly Pick<EatenEntry, "localDate">[]
   return [...new Set(entries.map((entry) => entry.localDate))].sort();
 }
 
-const OVERRIDE_MAX_X10 = 10_000_000;
+const OVERRIDE_MAX_X100 = 100_000_000;
 
-/** Проверка правки: хотя бы один показатель задан, значения — целые десятые ≥ 0 (явный 0 допустим); `null` — не правится. */
+/** Проверка правки: хотя бы один показатель задан, значения — целые сотые ≥ 0 (явный 0 допустим); `null` — не правится. */
 export function assertOverride(values: Nutrients): void {
-  const parts = [values.kcalX10, values.proteinX10, values.fatX10, values.carbsX10];
-  if (parts.every((value) => value === null) || parts.some((value) => value !== null && (!Number.isInteger(value) || value < 0 || value > OVERRIDE_MAX_X10))) fail("DIARY_OVERRIDE_INVALID");
+  const parts = [values.kcalX100, values.proteinX100, values.fatX100, values.carbsX100];
+  if (parts.every((value) => value === null) || parts.some((value) => value !== null && (!Number.isInteger(value) || value < 0 || value > OVERRIDE_MAX_X100))) fail("DIARY_OVERRIDE_INVALID");
 }
 
 /**
  * Действующие значения записи: правленный показатель — значение правки, пропорционально масштабированное к текущему количеству (`правка × количество / база`),
  * остальные — по каталогу. Неизвестный и не правленный показатель остаётся неизвестным (`null`), а не нулём.
  */
-export function effectiveNutrients(catalog: Nutrients, override: { readonly baseQuantityX10: number; readonly values: Nutrients } | null, quantityX10: number): Nutrients {
+export function effectiveNutrients(catalog: Nutrients, override: { readonly baseQuantityX10: number; readonly values: Nutrients } | null, quantityX10: number, rounding: PortionRounding = "HUNDREDTHS"): Nutrients {
   if (override === null) return catalog;
-  const scaled = (value: number | null, fallback: number | null) => value === null ? fallback : Math.round((value * quantityX10) / override.baseQuantityX10);
-  return { kcalX10: scaled(override.values.kcalX10, catalog.kcalX10), proteinX10: scaled(override.values.proteinX10, catalog.proteinX10),
-    fatX10: scaled(override.values.fatX10, catalog.fatX10), carbsX10: scaled(override.values.carbsX10, catalog.carbsX10) };
+  const scaled = (value: number | null, fallback: number | null) => value === null ? fallback : roundNutrient((value * quantityX10) / override.baseQuantityX10, rounding);
+  return { kcalX100: scaled(override.values.kcalX100, catalog.kcalX100), proteinX100: scaled(override.values.proteinX100, catalog.proteinX100),
+    fatX100: scaled(override.values.fatX100, catalog.fatX100), carbsX100: scaled(override.values.carbsX100, catalog.carbsX100) };
 }

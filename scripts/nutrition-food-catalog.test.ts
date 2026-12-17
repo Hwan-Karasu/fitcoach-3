@@ -13,7 +13,7 @@ const WS = "synthetic-workspace-a";
 const NOW = new Date("2026-10-20T10:00:00.000Z");
 
 /** Овсянка на 100 г: 360 ккал, Б 12,5, Ж 6,2, У 60 (литералы из примера, не пересчёт кодом). */
-const OATS: FoodInput = { name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX10: 3600, proteinX10: 125, fatX10: 62, carbsX10: 600 };
+const OATS: FoodInput = { name: "Овсянка", brand: null, unit: "G", amountX10: 1000, kcalX100: 36000, proteinX100: 1250, fatX100: 620, carbsX100: 6000 };
 
 async function store() {
   const db = new DatabaseSync(":memory:");
@@ -27,10 +27,10 @@ async function store() {
 const code = (name: string) => (error: unknown) => error instanceof Error && error.message === name;
 
 test("N01 §49.3.3: пересчёт на фактическое количество; неизвестный нутриент остаётся null, а не 0", () => {
-  assert.deepEqual(scaleNutrients(OATS, 500), { kcalX10: 1800, proteinX10: 63, fatX10: 31, carbsX10: 300 }, "50 г из 100 г: половина значений, 6,25 → 6,3 г");
-  const partial = scaleNutrients({ ...OATS, proteinX10: null }, 2000);
-  assert.equal(partial.proteinX10, null, "белок не вводили — после пересчёта не ноль");
-  assert.equal(partial.kcalX10, 7200);
+  assert.deepEqual(scaleNutrients(OATS, 500), { kcalX100: 18000, proteinX100: 625, fatX100: 310, carbsX100: 3000 }, "50 г из 100 г: половина значений, 6,25 г сохраняются без округления до десятых");
+  const partial = scaleNutrients({ ...OATS, proteinX100: null }, 2000);
+  assert.equal(partial.proteinX100, null, "белок не вводили — после пересчёта не ноль");
+  assert.equal(partial.kcalX100, 72000);
   for (const bad of [0, -10, 5.5, Number.NaN]) assert.throws(() => scaleNutrients(OATS, bad), code("INVALID_PORTION"));
 });
 
@@ -39,9 +39,9 @@ test("N01 ввод: названия, основа и нутриенты про�
   assert.equal(validateFood({ ...OATS, brand: "  " }).brand, null);
   assert.throws(() => validateFood({ ...OATS, name: "   " }), code("FOOD_NAME_INVALID"));
   assert.throws(() => validateFood({ ...OATS, amountX10: 0 }), code("FOOD_BASIS_INVALID"));
-  assert.throws(() => validateFood({ ...OATS, fatX10: -1 }), code("FOOD_NUTRIENT_INVALID"));
-  assert.throws(() => validateFood({ ...OATS, kcalX10: null, proteinX10: null, fatX10: null, carbsX10: null }), code("FOOD_NUTRIENTS_EMPTY"));
-  assert.equal(validateFood({ ...OATS, kcalX10: null, proteinX10: 0, fatX10: null, carbsX10: null }).proteinX10, 0, "явный ноль — допустимое значение");
+  assert.throws(() => validateFood({ ...OATS, fatX100: -1 }), code("FOOD_NUTRIENT_INVALID"));
+  assert.throws(() => validateFood({ ...OATS, kcalX100: null, proteinX100: null, fatX100: null, carbsX100: null }), code("FOOD_NUTRIENTS_EMPTY"));
+  assert.equal(validateFood({ ...OATS, kcalX100: null, proteinX100: 0, fatX100: null, carbsX100: null }).proteinX100, 0, "явный ноль — допустимое значение");
 });
 
 test("N01 разбор числа: запятая и точка; пусто, минус, два знака и буквы — null", () => {
@@ -54,14 +54,14 @@ test("N01 каталог: создание, поиск по-русски без 
   const { repository } = await store();
   try {
     const oats = await repository.create(OATS, NOW);
-    const milk = await repository.create({ name: "Молоко", brand: "Простоквашино", unit: "ML", amountX10: 1000, kcalX10: 520, proteinX10: 30, fatX10: 25, carbsX10: 47 }, NOW);
+    const milk = await repository.create({ name: "Молоко", brand: "Простоквашино", unit: "ML", amountX10: 1000, kcalX100: 5200, proteinX100: 300, fatX100: 250, carbsX100: 470 }, NOW);
     assert.deepEqual([oats.revision, oats.archivedAt], [1, null]);
     assert.deepEqual((await repository.search()).map((item) => item.name), ["Молоко", "Овсянка"], "по алфавиту");
     assert.deepEqual((await repository.search("ОВСЯ")).map((item) => item.id), [oats.id]);
     assert.deepEqual((await repository.search("простокв")).map((item) => item.id), [milk.id], "поиск и по марке");
 
     const renamed = await repository.update(oats.id, 1, { ...OATS, name: "Овсяные хлопья" }, NOW);
-    assert.deepEqual([renamed.name, renamed.revision, renamed.kcalX10], ["Овсяные хлопья", 2, 3600]);
+    assert.deepEqual([renamed.name, renamed.revision, renamed.kcalX100], ["Овсяные хлопья", 2, 36000]);
     await assert.rejects(repository.update(oats.id, 1, OATS, NOW), code("FOOD_STALE"), "устаревшая revision");
 
     const hidden = await repository.archive(oats.id, 2, NOW);
@@ -90,7 +90,7 @@ test("N01 схема: CHECK не пускает продукт без значе
   const { db, repository } = await store();
   try {
     const insert = (kcal: number | null, protein: number | null) => db.prepare(`INSERT INTO food_products (id, workspace_id, name, basis_unit,
-      basis_amount_x10, kcal_x10, protein_x10, revision, created_at, updated_at) VALUES ('x', 'w', 'Х', 'G', 1000, ?, ?, 1, 'c', 'c')`).run(kcal, protein);
+      basis_amount_x10, kcal_x100, protein_x100, revision, created_at, updated_at) VALUES ('x', 'w', 'Х', 'G', 1000, ?, ?, 1, 'c', 'c')`).run(kcal, protein);
     assert.throws(() => insert(null, null), /CHECK/u);
     assert.throws(() => insert(-1, null), /CHECK/u);
     insert(null, 0);
@@ -152,26 +152,26 @@ test("P-30: правка продукта не сбрасывает избран
 test("NUT-UX-PARITY-01: единица «шт.» и дополнительные нутриенты сохраняются; правка меняет тот же продукт", async () => {
   const { repository } = await store();
   try {
-    const egg = await repository.create({ name: "Яйцо", brand: null, unit: "PIECE", amountX10: 10, kcalX10: 700, proteinX10: 63, fatX10: 52, carbsX10: 5,
-      gramsPerPieceX10: 550, extraNutrients: [{ key: "saturatedFat", label: "Насыщенные жиры", unit: "G", valueX10: 16 }, { key: "cholesterol", label: "Холестерин", unit: "MG", valueX10: 1860 }] }, NOW);
+    const egg = await repository.create({ name: "Яйцо", brand: null, unit: "PIECE", amountX10: 10, kcalX100: 7000, proteinX100: 625, fatX100: 520, carbsX100: 50,
+      gramsPerPieceX10: 550, extraNutrients: [{ key: "saturatedFat", label: "Насыщенные жиры", unit: "G", valueX100: 160 }, { key: "cholesterol", label: "Холестерин", unit: "MG", valueX100: 18600 }] }, NOW);
     assert.equal(egg.unit, "PIECE");
-    assert.deepEqual(egg.extraNutrients, [{ key: "saturatedFat", label: "Насыщенные жиры", unit: "G", valueX10: 16 }, { key: "cholesterol", label: "Холестерин", unit: "MG", valueX10: 1860 }]);
-    const edited = await repository.update(egg.id, egg.revision, { name: "Яйцо С1", brand: null, unit: "PIECE", amountX10: 10, kcalX10: 700, proteinX10: 63, fatX10: 52, carbsX10: 5 }, NOW);
+    assert.deepEqual(egg.extraNutrients, [{ key: "saturatedFat", label: "Насыщенные жиры", unit: "G", valueX100: 160 }, { key: "cholesterol", label: "Холестерин", unit: "MG", valueX100: 18600 }]);
+    const edited = await repository.update(egg.id, egg.revision, { name: "Яйцо С1", brand: null, unit: "PIECE", amountX10: 10, kcalX100: 7000, proteinX100: 625, fatX100: 520, carbsX100: 50 }, NOW);
     assert.equal(edited.id, egg.id);
     assert.equal(edited.revision, egg.revision + 1);
     assert.equal((await repository.search("")).length, 1, "правка не создаёт копию");
     assert.deepEqual(edited.extraNutrients, egg.extraNutrients, "поле не передано — прежние нутриенты сохранены");
-    const cleared = await repository.update(egg.id, edited.revision, { name: "Яйцо С1", brand: null, unit: "PIECE", amountX10: 10, kcalX10: 700, proteinX10: 63, fatX10: 52, carbsX10: 5, extraNutrients: [] }, NOW);
+    const cleared = await repository.update(egg.id, edited.revision, { name: "Яйцо С1", brand: null, unit: "PIECE", amountX10: 10, kcalX100: 7000, proteinX100: 625, fatX100: 520, carbsX100: 50, extraNutrients: [] }, NOW);
     assert.deepEqual(cleared.extraNutrients, []);
   } finally { await repository.close(); }
 });
 
 test("NUT-UX-PARITY-01: проверка дополнительных нутриентов — дубль ключа, пустое название, отрицательное значение, чужая единица", () => {
-  const extra = { key: "sugar", label: "Сахар", unit: "G" as const, valueX10: 50 };
+  const extra = { key: "sugar", label: "Сахар", unit: "G" as const, valueX100: 500 };
   assert.deepEqual(validateFood({ ...OATS, extraNutrients: [{ ...extra, label: "  Сахар  " }] }).extraNutrients, [extra]);
   assert.equal(validateFood({ ...OATS, extraNutrients: [] }).extraNutrients, null);
   assert.equal(validateFood({ ...OATS }).extraNutrients, undefined);
-  for (const bad of [[extra, extra], [{ ...extra, label: " " }], [{ ...extra, valueX10: -1 }], [{ ...extra, unit: "KG" as never }]]) {
+  for (const bad of [[extra, extra], [{ ...extra, label: " " }], [{ ...extra, valueX100: -1 }], [{ ...extra, unit: "KG" as never }]]) {
     assert.throws(() => validateFood({ ...OATS, extraNutrients: bad }), code("FOOD_EXTRA_INVALID"));
   }
   assert.throws(() => validateFood({ ...OATS, unit: "BOX" as never }), code("FOOD_BASIS_INVALID"));
@@ -200,14 +200,14 @@ test("NUT-UX-PARITY-01 миграция v14→v15: продукты, соста�
   try {
     await foods.initialize();
     const old = await foods.get("old-food");
-    assert.deepEqual([old?.name, old?.unit, old?.amountX10, old?.kcalX10, old?.barcode, old?.gramsPerPieceX10, old?.favorite, old?.revision],
-      ["Старый", "G", 1000, 3600, "12345678", 450, true, 4]);
+    assert.deepEqual([old?.name, old?.unit, old?.amountX10, old?.kcalX100, old?.barcode, old?.gramsPerPieceX10, old?.favorite, old?.revision],
+      ["Старый", "G", 1000, 36000, "12345678", 450, true, 4]);
     assert.deepEqual(old?.extraNutrients, []);
     assert.deepEqual(imported.db.prepare("SELECT food_id, quantity_x10 FROM recipe_ingredients WHERE recipe_id = 'old-recipe'").all().map((row) => ({ ...row })), [{ food_id: "old-food", quantity_x10: 500 }]);
-    assert.equal(imported.db.prepare("SELECT override_kcal_x10 AS v FROM food_diary_entries WHERE id = 'old-entry'").get()?.v, 10);
+    assert.equal(imported.db.prepare("SELECT override_kcal_x100 AS v FROM food_diary_entries WHERE id = 'old-entry'").get()?.v, 100);
     assert.equal(imported.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'food_diary_override_%'").get()?.n, 2);
     assert.throws(() => imported.db.prepare("DELETE FROM food_products WHERE id = 'old-food'").run(), /FOREIGN KEY|DIARY_SOURCE_IN_USE/u, "использованный продукт не удаляется");
-    const egg = await foods.create({ name: "Яйцо", brand: null, unit: "PIECE", amountX10: 10, kcalX10: 700, proteinX10: 63, fatX10: 52, carbsX10: 5 }, NOW);
+    const egg = await foods.create({ name: "Яйцо", brand: null, unit: "PIECE", amountX10: 10, kcalX100: 7000, proteinX100: 625, fatX100: 520, carbsX100: 50 }, NOW);
     assert.equal(egg.unit, "PIECE");
     assert.throws(() => imported.db.prepare("UPDATE food_products SET basis_unit = 'BOX' WHERE id = 'old-food'").run(), /CHECK/u);
     assert.equal(imported.db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");

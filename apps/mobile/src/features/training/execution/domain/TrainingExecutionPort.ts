@@ -1,9 +1,11 @@
+import type { HistorySetContext } from "../../../../shared/training-transfer/TrainingHistory.ts";
 import type { WorkoutOutcomeResult } from "./WorkoutOutcomePort.ts";
 import type { ActiveWorkout, ConfirmationMode, PreviousQuery, Side, PreviousSet, SessionStatus, SetFact, SetType, SetValues, TrackingMetric,
   WorkoutExecution, WorkoutOutcome, WorkoutSession, WorkoutSlot } from "./ExecutionModel.ts";
 
 /** Плановый подход, к которому относится факт, и профиль его упражнения (профиль знает каталог). */
 export interface SetIdentity {
+  readonly historyContext?: HistorySetContext;
   readonly slot: WorkoutSlot;
   readonly plannedExerciseId: string;
   readonly exerciseId: string;
@@ -20,6 +22,7 @@ export interface SaveSetInput extends SetIdentity {
   readonly drops: readonly SetValues[];
   /** Обе стороны одностороннего упражнения (§48.66); у обычного — не задаются, значения в `values`. */
   readonly sides?: Readonly<{ left: SetValues; right: SetValues }>;
+  readonly sideDrops?: Readonly<{ left: readonly SetValues[]; right: readonly SetValues[] }>;
   /** RPE сторон одностороннего подхода (1–10 или `null`); не задан — сохраняются прежние. */
   readonly sidesRpe?: Readonly<{ left: number | null; right: number | null }>;
   /** RPE обычного подхода; у одностороннего не используется. */
@@ -84,7 +87,7 @@ export interface TrainingExecutionPort {
    * Матрица недель (T05): все выполнения программы клиента с их фактами — одним вызовом; порядок не важен.
    * Только чтение; без выполнений — пустой список.
    */
-  listProgramExecutions(clientId: string, programId: string): Promise<readonly ProgramExecution[]>;
+  listProgramExecutions(clientId: string, programId: string, includeRetainedHistory?: boolean): Promise<readonly ProgramExecution[]>;
   /** §48.85: все выполнения клиента во всех его программах (активных и архивных) — для единой хронологии. */
   listClientExecutions(clientId: string): Promise<readonly ClientExecution[]>;
   /**

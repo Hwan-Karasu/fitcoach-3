@@ -8,13 +8,13 @@ test("UIX audit: позднее автосохранение не подтвер
   const calls: { revision: number | null; finish: (value: TargetVersion) => void }[] = [];
   const queue = new HomeTargetSaveQueue("synthetic-a", { saveVersion: async (_client, _input, revision) =>
     new Promise<TargetVersion>((finish) => { calls.push({ revision, finish }); }) });
-  const input = { effectiveFrom: "2026-11-10", days: uniformWeek({ kcal: null, protein: { minX10: 1000, maxX10: 1000 }, fat: null, carbs: null }) };
+  const input = { effectiveFrom: "2026-11-10", days: uniformWeek({ kcal: null, protein: { minX100: 10000, maxX100: 10000 }, fat: null, carbs: null }) };
   queue.markEdited();
   const first = queue.save(input);
   assert.equal(queue.save(input), first, "Done и blur одного ввода не пишут дважды");
   await Promise.resolve();
   queue.markEdited();
-  const second = queue.save({ ...input, days: uniformWeek({ kcal: null, protein: { minX10: 1100, maxX10: 1100 }, fat: null, carbs: null }) });
+  const second = queue.save({ ...input, days: uniformWeek({ kcal: null, protein: { minX100: 11000, maxX100: 11000 }, fat: null, carbs: null }) });
   assert.equal(calls.length, 1);
   const saved = { id: "v1", clientId: "synthetic-a", effectiveFrom: input.effectiveFrom, days: input.days, revision: 1,
     createdAt: "2026-11-10T09:00:00Z", updatedAt: "2026-11-10T09:00:00Z", homeAdjustment: null } as TargetVersion;

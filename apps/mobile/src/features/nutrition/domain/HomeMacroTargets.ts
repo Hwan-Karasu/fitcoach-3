@@ -18,10 +18,10 @@ export interface HomeMacroResult {
 /** Единый результат для верхней сводки и сохранения. Неполная сумма не становится калоражем. */
 export function deriveHomeMacroTarget(calories: number | null, defaults: MacroGrams, leanMassKg: number | null,
   manual: HomeMacroAdjustment["manual"], mode: HomeMacroAdjustment["mode"] = "EXACT"): HomeMacroResult {
-  const grams = (range: TargetRange | null) => range === null ? null : { min: range.minX10 / 10, max: range.maxX10 / 10 };
-  const toTarget = (range: MacroRanges["protein"]): TargetRange | null => range === null ? null : { minX10: Math.round(range.min * 10), maxX10: Math.round(range.max * 10) };
+  const grams = (range: TargetRange | null) => range === null ? null : { min: range.minX100 / 100, max: range.maxX100 / 100 };
+  const toTarget = (range: MacroRanges["protein"]): TargetRange | null => range === null ? null : { minX100: Math.round(range.min * 100), maxX100: Math.round(range.max * 100) };
   const count = Object.values(manual).filter((value) => value !== null).length;
-  const kcal = calories === null ? null : { minX10: Math.round(calories * 10), maxX10: Math.round(calories * 10) };
+  const kcal = calories === null ? null : { minX100: Math.round(calories * 100), maxX100: Math.round(calories * 100) };
   try {
     const automatic = mode === "RANGE" ? automaticMacroRanges(calories, defaults, leanMassKg) : pointMacroRanges(defaults);
     const result = rebalanceMacroRanges(calories, automatic, { protein: grams(manual.protein), fat: grams(manual.fat), carbs: grams(manual.carbs) }, leanMassKg);
@@ -58,6 +58,6 @@ export function corridorsForDate(target: ResolvedTarget, versions: readonly Targ
 export function dayOrientation(target: ResolvedTarget, versions: readonly TargetVersion[], localDate: string, guide: number | null, defaults: MacroGrams | null,
   leanMassKg: number | null): Readonly<Record<TargetMetric, number | null>> {
   const corridors = corridorsForDate(target, versions, localDate, guide, defaults, leanMassKg);
-  const middle = (range: TargetRange | null) => range === null ? null : Math.round((range.minX10 + range.maxX10) / 20);
+  const middle = (range: TargetRange | null) => range === null ? null : Math.round((range.minX100 + range.maxX100) / 200);
   return Object.fromEntries(TARGET_METRICS.map((metric) => [metric, middle(corridors[metric])])) as Record<TargetMetric, number | null>;
 }

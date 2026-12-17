@@ -65,7 +65,7 @@ export function exerciseSessions(entries: readonly TrainingHistoryEntry[], exerc
 /** Засчитанные стороны или основное значение подхода. */
 function mainValues(fact: SetFact): readonly SetValues[] {
   if (fact.sides === null) return [fact.values];
-  return [fact.sides.left, fact.sides.right].filter((side) => side.confirmed).map((side) => side.values);
+  return [fact.sides.left, fact.sides.right].filter((side) => side.confirmed).flatMap((side) => [side.values, ...(side.drops ?? [])]);
 }
 
 /** Для рекордов и e1RM — одиночные обычные/отказные рабочие подходы (§48.86.8 п. 4). */
@@ -107,7 +107,8 @@ export function sessionValue(session: ExerciseSession, metric: ProgressMetricId)
 export function progressSeries(sessions: readonly ExerciseSession[], metric: ProgressMetricId): readonly ProgressPoint[] {
   return [...sessions].reverse().flatMap((session) => {
     const value = sessionValue(session, metric);
-    return value === null || session.entry.actualDate === null ? [] : [{ key: session.entry.key, date: session.entry.actualDate, value }];
+    return value === null || !Number.isFinite(value) || session.entry.actualDate === null
+      ? [] : [{ key: session.entry.key, date: session.entry.actualDate, value }];
   });
 }
 

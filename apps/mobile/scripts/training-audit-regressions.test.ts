@@ -16,6 +16,33 @@ import { createProgramDeleteWorkflow } from "../src/workflows/deleteTrainingProg
 import { createPlanOnlyDeleteWorkflow } from "../src/workflows/deleteTrainingPlanOnly.ts";
 import { createMesocycleSaveWorkflow } from "../src/workflows/saveTrainingMesocycle.ts";
 import { nodeSqlitePort } from "../../../scripts/support/node-sqlite-port.ts";
+import { SET_BLOCK_INSET, setTableLayout } from "../src/features/training/execution/presentation/setTableLayout.ts";
+
+test("дневник укладывает колонки в одну строку с учётом полей, галочки и шрифта", () => {
+  const fields = ["reps", "loadGrams"] as const;
+  for (const available of [260, 300, 400]) {
+    for (const fontScale of [1, 1.5, 2]) {
+      for (const manual of [true, false]) {
+        const layout = setTableLayout(available, fields, manual, fontScale);
+        const used = [layout.marker, layout.plan, layout.previous, ...layout.values, layout.rpe, ...(manual ? [layout.check] : [])];
+        assert.equal(used.reduce((total, width) => total + width, 0) + layout.gap * (used.length - 1) + SET_BLOCK_INSET * 2, layout.width);
+        assert.ok(layout.width >= available);
+        assert.ok(layout.previous > layout.plan);
+        assert.ok(layout.values[1]! >= layout.values[0]!);
+        assert.equal(layout.marker, layout.control);
+        assert.equal(layout.check, manual ? layout.control : 0);
+        assert.ok(layout.touchHeight >= 44 && layout.touchHeight >= layout.control);
+      }
+    }
+  }
+  const phone = setTableLayout(260, fields, true, 1);
+  assert.equal(phone.width, 260);
+  assert.ok(phone.previous >= 53);
+  assert.ok(phone.plan >= phone.side + 26);
+  assert.ok(setTableLayout(260, fields, true, 2).width > phone.width);
+  const timed = setTableLayout(300, ["distanceM", "durationSec"], true, 1);
+  assert.ok(timed.values[0]! >= 74 && timed.values[1]! >= 76);
+});
 
 // Регрессии аудита «Тренировок» (docs/TRAINING_AUDIT.md). Workflows импортируют public.ts фич, поэтому тест живёт здесь.
 const WS = "synthetic-workspace-a";

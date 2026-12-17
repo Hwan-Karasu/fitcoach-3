@@ -28,7 +28,7 @@ function manualFrom(texts: Drafts, mode: TargetMode): HomeMacroAdjustment["manua
   for (const metric of MACROS) {
     const parsed = parseTargetText(texts[metric]);
     if (parsed === "invalid") return `${metricLabels[metric]}: введите число или диапазон с нижней границей не больше верхней.`;
-    if (mode === "EXACT" && parsed !== null && parsed.minX10 !== parsed.maxX10) return `${metricLabels[metric]}: в режиме «Точно» нужно одно число или переключение на «Коридор».`;
+    if (mode === "EXACT" && parsed !== null && parsed.minX100 !== parsed.maxX100) return `${metricLabels[metric]}: в режиме «Точно» нужно одно число или переключение на «Коридор».`;
     out[metric] = parsed;
   }
   return out;

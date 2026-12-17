@@ -49,8 +49,8 @@ test("миграция v5: отдых упражнений мезоциклов 
   } finally { await plans.close(); await clients.close(); }
 });
 
-test("миграция v5 стоит последней в каталоге планов и идёт одним шагом", () => {
-  assert.equal(devTrainingPlansCatalog.at(-1), cycleRestMigration);
+test("миграция отдыха сохраняет номер v5 в каталоге планов и идёт одним шагом", () => {
+  assert.equal(devTrainingPlansCatalog.find((step) => step.version === 5), cycleRestMigration);
   assert.equal(cycleRestMigration.version, 5);
   assert.equal(cycleRestMigration.statements.length, 1);
 });

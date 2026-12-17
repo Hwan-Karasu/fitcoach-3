@@ -1,3 +1,4 @@
+import type { HistorySetContext, ProgramHistoryMode } from "./TrainingHistory.ts";
 /** Public, database-independent interchange contract shared by the two applications. */
 export interface TransferValues { readonly reps: number | null; readonly loadGrams: number | null; readonly durationSec: number | null; readonly distanceM: number | null }
 export interface TransferSet extends TransferValues { readonly id: string; readonly repsMax: number | null }
@@ -14,6 +15,7 @@ export interface TransferCycle {
   readonly repRange?: Readonly<{ min: number; max: number | null }> | null; readonly startDate?: string | null;
 }
 export interface TransferProgram {
+  readonly historyMode?: ProgramHistoryMode;
   readonly id: string; readonly title: string; readonly kind: "SIMPLE" | "PERIODIZED";
   readonly archivedAt: string | null; readonly createdAt: string;
   readonly simple: Readonly<{ weeks: number; workouts: readonly TransferWorkout[] }> | null;
@@ -22,11 +24,13 @@ export interface TransferProgram {
 }
 export interface TransferSide {
   readonly values: TransferValues;
+  readonly drops?: readonly TransferValues[];
   readonly confirmed: boolean;
   /** Старые книги не содержат RPE сторон: тогда при импорте используется общий RPE подхода. */
   readonly rpe?: number | null;
 }
 export interface TransferFact {
+  readonly historyContext?: HistorySetContext;
   readonly id: string; readonly plannedSetId: string; readonly plannedExerciseId: string; readonly exerciseId: string;
   readonly position: number; readonly setType: "NORMAL" | "WARMUP" | "FAILURE" | "DROP";
   readonly values: TransferValues; readonly drops: readonly TransferValues[]; readonly rpe: number | null;

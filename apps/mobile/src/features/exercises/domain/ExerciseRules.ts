@@ -122,20 +122,23 @@ export interface CustomExerciseInput {
   readonly bodyPart: BodyPart | null;
   readonly equipment: string | null;
   readonly trackingProfile: TrackingProfileId | null;
+  /** Отсутствие признака у прежних вызовов означает обычный подход без разделения Л/П. */
+  readonly unilateral?: boolean;
 }
 
 export const EXERCISE_NAME_MAX = 80;
 
 /** Своё упражнение: название и группа мышц (категория) обязательны, профиль — из разрешённых V1. */
 export function validateCustom(input: CustomExerciseInput): Readonly<{ name: string; bodyPart: BodyPart;
-  equipment: string | null; trackingProfile: TrackingProfileId }> {
+  equipment: string | null; trackingProfile: TrackingProfileId; unilateral: boolean }> {
   const name = input.name.trim().replace(/\s+/g, " ");
   if (name.length === 0 || name.length > EXERCISE_NAME_MAX) throw new Error("EXERCISE_NAME_INVALID");
   if (input.bodyPart === null || !BODY_PARTS.includes(input.bodyPart)) throw new Error("EXERCISE_CATEGORY_REQUIRED");
   if (input.trackingProfile === null || !TRACKING_PROFILE_IDS.includes(input.trackingProfile)) {
     throw new Error("EXERCISE_PROFILE_REQUIRED");
   }
-  return { name, bodyPart: input.bodyPart, equipment: input.equipment, trackingProfile: input.trackingProfile };
+  return { name, bodyPart: input.bodyPart, equipment: input.equipment, trackingProfile: input.trackingProfile,
+    unilateral: input.unilateral ?? false };
 }
 
 /** Синонимы: без пустых и повторов (без учёта регистра), не длиннее названия. */

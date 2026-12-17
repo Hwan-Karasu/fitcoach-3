@@ -1,0 +1,23 @@
+Nutrition label scanner: third-party notices
+
+Tesseract4Android 4.9.0
+https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0
+Apache License 2.0; see TESSERACT-APACHE-2.0.txt.
+
+Tesseract OCR 5.5.1
+https://github.com/tesseract-ocr/tesseract/tree/5.5.1
+Apache License 2.0; see TESSERACT-APACHE-2.0.txt.
+
+tessdata_fast rus and eng models, version 4.1.0
+https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0
+Apache License 2.0; see TESSDATA-APACHE-2.0.txt.
+The models are bundled and used on the device without a network download.
+
+Native dependency components supplied by Tesseract4Android:
+Leptonica 1.85.0: https://github.com/DanBloomberg/leptonica/tree/1.85.0
+See LEPTONICA.txt.
+libpng 1.6.48: https://github.com/pnggroup/libpng/tree/v1.6.48
+See LIBPNG.txt.
+Independent JPEG Group libjpeg v9f: https://www.ijg.org/
+See LIBJPEG-README.txt, including its LEGAL ISSUES section.
+This software is based in part on the work of the Independent JPEG Group.
