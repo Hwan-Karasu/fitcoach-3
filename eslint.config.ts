@@ -5,6 +5,7 @@ import tseslint from "typescript-eslint";
 export default defineConfig(
   {
     ignores: [
+      "artifacts/**",
       "**/node_modules/**",
       "**/android/**",
       "**/ios/**",
@@ -16,5 +17,6 @@ export default defineConfig(
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, tseslint.configs.recommended],
+    languageOptions: { parserOptions: { tsconfigRootDir: import.meta.dirname } },
   },
 );
