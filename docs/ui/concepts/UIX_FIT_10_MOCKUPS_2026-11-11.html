@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UIX-FIT-10 · макеты</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+/* Макеты к замечаниям владельца от 11.11.2026 (пункты 1, 2, 3–5, 7, 8, 10, 12, 14). Токены — из soft.generated.ts: «Пыльная терракота · коралловый» и «Шалфей и молоко · шалфейный». Только вид, логика не меняется. */
+:root{--bg:#F3EEE7;--fg:#2A221B;--muted:#6B5C50;--card:#fff;--line:#DDD1C3;--accent:#97531E;--on-accent:#fff;--font:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);margin:0;padding:20px 16px 64px;font-size:14px;line-height:1.5}
+h1{font-size:22px;margin:0 0 4px;font-weight:800}
+h2{font-size:18px;margin:44px 0 4px;font-weight:800}
+.lead{color:var(--muted);margin:0 0 14px;max-width:84ch}
+.lead b{color:var(--fg)}
+ul.notes{margin:6px 0 16px;padding-left:20px;color:var(--muted);max-width:90ch}
+ul.notes li{margin:2px 0}
+.bar{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap;margin:10px 0 6px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
+.seg button{font:inherit;font-weight:700;border:0;background:none;color:var(--muted);padding:8px 14px;border-radius:9px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.row{display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start;justify-content:flex-start}
+.col{display:flex;flex-direction:column;gap:8px;align-items:center;min-width:0}
+.cap{font-weight:800;font-size:14px;text-align:center;max-width:360px}
+.cap small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+
+/* ===== токены телефона ===== */
+.phone,.strip{--bg:#FAF1EC;--surf:#fff;--raised:#FFF9F6;--input:#F5E4DA;--line:#EAD6CA;--div:#F0E4DC;--t1:#3C2A26;--t2:#775D54;--t3:#816A60;--nav:#FFFAF7;
+  --acc:#B74750;--onacc:#fff;--soft:#ECCEC7;--onsoft:#9C3C44;--err:#A23D36;--ok:#287147;--warn:#85590C;--ink:#B74750}
+.phone[data-t="sage"],.strip[data-t="sage"]{--bg:#F3F6F1;--surf:#fff;--raised:#FBFDF9;--input:#E8EFE4;--line:#D9E5D6;--div:#E4EBDF;--t1:#26362A;--t2:#566658;--t3:#667468;--nav:#FCFEFB;
+  --acc:#496E50;--onacc:#fff;--soft:#D2DDCF;--onsoft:#426348;--ink:#496E50}
+.phone{width:360px;height:740px;border-radius:34px;border:8px solid #1b1b1d;background:var(--bg);color:var(--t1);position:relative;overflow:hidden;font-family:var(--font);box-shadow:0 10px 30px rgba(0,0,0,.18);flex:none}
+.strip{width:344px;border-radius:0 0 26px 26px;border:8px solid #1b1b1d;border-top:0;background:var(--bg);color:var(--t1);position:relative;overflow:hidden;font-family:var(--font);flex:none}
+.status{height:24px;display:flex;justify-content:space-between;padding:6px 18px 0;font-size:11px;font-weight:700;color:var(--t2)}
+.ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.grow{flex:1;min-width:0}
+.hd{display:flex;align-items:center;gap:8px;height:52px;padding:0 10px}
+.hd .ib{width:40px;height:40px;display:grid;place-items:center;border-radius:50%}
+.hd .av{width:40px;height:40px;border-radius:13px;background:var(--soft);display:grid;place-items:center;font-size:20px}
+.hd b{font-size:15px;font-weight:800;display:block;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd small{font-size:12px;color:var(--t2);font-weight:600}
+.page{padding:0 14px}
+.card{background:var(--surf);border-radius:24px;box-shadow:0 1px 2px rgba(31,26,20,.07)}
+.lab{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+
+/* ===== нижняя панель: сейчас и предложение ===== */
+.dockNow{position:absolute;left:0;right:0;bottom:0;background:var(--nav);border-top:1px solid var(--line);border-radius:28px 28px 0 0;padding:2px 6px 14px}
+.dockNow .tabs{display:flex;gap:2px;padding-top:4px}
+.dockNow .tab{flex:1;height:52px;border-radius:22px;display:flex;align-items:center;justify-content:center;color:var(--t3);position:relative}
+.dockNow .tab.on{background:var(--soft);color:var(--onsoft)}
+.dockNow .tab .ico{width:24px;height:24px}
+.flat{position:absolute;left:0;right:0;bottom:0;background:var(--nav);border-top:1px solid var(--line)}
+.flat .tabs{display:flex;padding:6px 6px 0}
+.flat .tab{flex:1;height:58px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:700;color:var(--t3);padding-top:2px;position:relative}
+.flat .tab .pl{width:60px;height:30px;border-radius:15px;display:grid;place-items:center}
+.flat .tab.on{color:var(--onsoft)}.flat .tab.on .pl{background:var(--soft)}
+.flat .tab .n{position:absolute;top:0;left:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:var(--onacc);font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+.flat .gest,.dockNow .gest{height:14px;display:grid;place-items:center}
+.flat .gest i,.dockNow .gest i{display:block;width:104px;height:4px;border-radius:2px;background:var(--t1);opacity:.5}
+.grip{width:36px;height:4px;border-radius:2px;background:var(--t3);margin:7px auto 6px;opacity:.7}
+.tm{padding:0 8px 6px}
+.tm .cp{text-align:center;font-weight:800;font-size:14px;margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm .cp span{font-weight:600}
+.tm .ln{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tm .sd{display:flex;gap:6px}
+.tm .bt{width:52px;height:38px;border-radius:14px;background:var(--raised);display:grid;place-items:center;font-weight:800;font-size:14px;border:1px solid var(--div)}
+.tm .bt.sk{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.tm .t{font-weight:800;font-size:38px;line-height:44px;letter-spacing:-.01em}
+.sum{display:flex;align-items:center;gap:8px;padding:0 10px 8px;height:42px}
+.sum .lead2{display:flex;align-items:center;gap:6px;font-weight:800;font-size:14px;flex:1;min-width:0}
+.sum .lead2 .ico{color:var(--ink)}
+.sum .tk{height:30px;min-width:60px;border-radius:15px;background:var(--raised);border:1px solid var(--div);display:grid;place-items:center;font-weight:800;font-size:14px;padding:0 10px}
+.hl{outline:2px dashed var(--acc);outline-offset:3px;border-radius:12px}
+.note{position:absolute;background:var(--acc);color:var(--onacc);font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.finger{position:absolute;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.28);border:2px solid #fff;z-index:9}
+
+/* ===== список клиентов ===== */
+.rings{display:grid;grid-template-columns:repeat(3,1fr);padding:8px 0;margin:2px 14px 10px;text-align:center;font-size:11px;font-weight:700;color:var(--t2)}
+.rings b{display:block;font-size:17px;color:var(--t1)}
+.clc{margin:0 14px 10px;padding:12px;display:flex;gap:12px;align-items:center}
+.clc .a{width:48px;height:48px;border-radius:15px;background:var(--soft);display:grid;place-items:center;font-size:23px}
+.clc b{font-size:15px;font-weight:800;display:block}.clc small{color:var(--t2);font-size:12px}
+.sp{position:absolute;left:12px;right:12px;display:flex;align-items:center;gap:6px;height:52px;border-radius:999px;background:var(--surf);box-shadow:0 6px 22px rgba(31,26,20,.16);padding:0 5px 0 12px;color:var(--t2);font-weight:600;font-size:14px}
+.sp .plus{width:42px;height:42px;border-radius:50%;background:var(--acc);color:var(--onacc);display:grid;place-items:center;flex:none}
+
+/* ===== листы и поля ===== */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:3}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:4;background:var(--bg);border-radius:28px 28px 0 0;padding:8px 14px 12px;display:flex;flex-direction:column;gap:8px}
+.sheet .gr{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 2px}
+.sh{display:flex;align-items:center;gap:8px;height:40px}
+.sh h3{margin:0;font-size:18px;font-weight:800;flex:1}
+.sh .ib{width:40px;height:40px;display:grid;place-items:center;border-radius:50%}
+.blk{background:var(--surf);border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:7px;box-shadow:0 1px 2px rgba(31,26,20,.07)}
+.fld{height:44px;border-radius:16px;background:var(--input);border:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:600;font-size:14px;min-width:0}
+.fld.p{color:var(--t3)}
+.fld .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800}
+.fld .ico{width:18px;height:18px;color:var(--t2)}
+.sw{display:flex;align-items:center;gap:10px;height:46px}
+.sw .tx{flex:1;min-width:0}
+.sw .tx b{display:block;font-size:14px;font-weight:700;line-height:1.2}
+.sw .tx small{display:block;font-size:11px;color:var(--t3);line-height:1.25;margin-top:1px}
+.tg{width:46px;height:26px;border-radius:13px;background:var(--line);position:relative;flex:none}
+.tg::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.r2{display:flex;align-items:center;gap:6px}
+.pillfld{height:44px;border-radius:999px;background:var(--raised);border:1px solid var(--div);display:flex;align-items:center;justify-content:center;gap:6px;font-weight:800;font-size:14px;min-width:0}
+.mini{width:46px;height:44px;border-radius:999px;background:var(--soft);color:var(--onsoft);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.arr{width:36px;height:44px;display:grid;place-items:center;color:var(--t2);flex:none}
+.opts{display:grid;gap:6px;grid-template-columns:repeat(var(--n,2),1fr)}
+.opt{height:38px;border-radius:999px;background:var(--raised);border:1px solid var(--div);display:grid;place-items:center;font-weight:700;font-size:13px;padding:0 6px;text-align:center;white-space:nowrap;min-width:0}
+.opt.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.btns{display:flex;gap:6px;margin-top:2px}
+.bn{height:46px;border-radius:999px;display:grid;place-items:center;font-weight:800;font-size:14px;flex:1;min-width:0;white-space:nowrap}
+.bn.pr{background:var(--acc);color:var(--onacc)}
+.bn.sc{background:var(--soft);color:var(--onsoft)}
+.bn.dg{background:transparent;border:1.5px solid var(--err);color:var(--err)}
+.bn.w2{flex:1.25}
+.tf{display:flex;flex-direction:column;gap:3px;min-width:0}
+.tf small{font-size:11px;font-weight:700;color:var(--t2);padding-left:4px}
+.tf .fld{height:40px;border-radius:14px;justify-content:center;padding:0 6px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.pair{background:var(--surf);border-radius:18px;padding:8px;display:flex;flex-direction:column;gap:5px;box-shadow:0 1px 2px rgba(31,26,20,.07)}
+.pair>b{font-size:13px;font-weight:800;padding-left:3px}
+.pair .two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.hint{font-size:12px;color:var(--t2);line-height:1.3;margin:0 2px}
+
+/* ===== фильтры рецептов (диалог) ===== */
+.dlg{position:absolute;left:12px;right:12px;top:30px;z-index:4;background:var(--surf);border-radius:26px;padding:12px;display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.dlg .blk{background:var(--raised);box-shadow:none;border:1px solid var(--div);border-radius:18px;padding:9px;gap:6px}
+.dlg .blk>b{font-size:13px;font-weight:800}
+.ch{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.ch .opt{height:32px;font-size:11.5px;padding:0 3px;letter-spacing:-.01em}
+.mc{display:flex;align-items:center;gap:6px}
+.mc>b{width:62px;font-size:12px;font-weight:800;flex:none}
+.mc .fld{height:32px;border-radius:12px;flex:1;justify-content:center;font-size:13px}
+.mc .u{font-size:11px;color:var(--t3);font-weight:700}
+.slider{height:18px;position:relative;margin:0 6px}
+.slider::before{content:"";position:absolute;left:0;right:0;top:7px;height:4px;border-radius:2px;background:var(--line)}
+.slider i{position:absolute;top:7px;height:4px;border-radius:2px;background:var(--acc);left:0;right:0}
+.slider u{position:absolute;top:0;width:18px;height:18px;border-radius:7px;background:var(--surf);border:3px solid var(--acc)}
+
+/* ===== календарь ===== */
+.cal{display:flex;flex-direction:column;gap:2px}
+.cal .mh{display:flex;align-items:center;height:44px}
+.cal .mh .ttl{flex:1;display:flex;justify-content:center;align-items:center;gap:4px;font-weight:800;font-size:16px}
+.cal .wd,.cal .dg{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.cal .wd span{font-size:11px;font-weight:800;color:var(--t3);height:26px;display:grid;place-items:center}
+.cal .dg span{height:42px;display:grid;place-items:center;font-weight:700;font-size:14px}
+.cal .dg span b{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+.cal .o{color:var(--t3);opacity:.5}
+.cal .td b{border:1.5px solid var(--acc);color:var(--ink);font-weight:800}
+.cal .sel b{background:var(--acc);color:var(--onacc);font-weight:800}
+.cal .dis{opacity:.28}
+.mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px}
+.mgrid .opt{height:46px;font-size:14px}
+
+/* ===== баннер Health Connect ===== */
+.hcb{margin:0 14px 10px;padding:12px;display:flex;gap:12px;align-items:flex-start}
+.hcb .hi{width:44px;height:44px;border-radius:50%;background:var(--soft);color:var(--onsoft);display:grid;place-items:center;flex:none}
+.hcb b{font-size:14px;font-weight:800;display:block}
+.hcb p{margin:2px 0 8px;font-size:12px;line-height:1.35;color:var(--t2)}
+.hcb .r{display:flex;gap:6px}
+.hcb .bn{height:38px;font-size:13px;flex:none;padding:0 16px}
+
+/* ===== тренировка ===== */
+.wk{margin:0 14px 10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.wk .ti{display:flex;align-items:center;gap:10px}
+.wk .st{width:5px;align-self:stretch;border-radius:3px;background:var(--acc)}
+.wk h4{margin:0;font-size:20px;font-weight:800;flex:1}
+.wk .vol{text-align:right;font-size:10px;font-weight:800;color:var(--t3);letter-spacing:.06em}
+.wk .vol b{display:block;font-size:17px;color:var(--t1);letter-spacing:0}
+.mr{display:flex;align-items:center;gap:8px;height:34px;flex-wrap:nowrap}
+.mr .w{font-size:14px;font-weight:700;color:var(--t2);white-space:nowrap}
+.chp{height:34px;border-radius:12px;background:var(--raised);border:1px solid var(--div);display:flex;align-items:center;gap:5px;padding:0 10px;font-size:13px;font-weight:700;color:var(--onsoft);white-space:nowrap}
+.chp .ico{width:15px;height:15px}
+.chp.dm{opacity:.5}
+.chp.stt{border-radius:999px;color:var(--t1)}
+.chp.sh{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.acts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.acts div{height:52px;border-radius:14px;background:var(--soft);color:var(--onsoft);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;gap:1px;text-align:center;line-height:1.1}
+.acts .ico{width:16px;height:16px}
+.weeks{display:flex;gap:8px;overflow:hidden}
+.weeks div{flex:none;width:112px;border-radius:14px;background:var(--raised);padding:8px 10px;font-size:11.5px;color:var(--t2);font-weight:600;line-height:1.3}
+.weeks div b{display:block;font-size:15px;color:var(--t1)}
+.weeks .on{border:2px solid var(--acc)}
+.guide{position:absolute;left:0;right:0;border-top:2px dashed var(--acc);z-index:8;opacity:.85}
+.guide span{position:absolute;right:6px;top:-18px;font-size:10px;font-weight:800;color:var(--acc)}
+.ex{margin:0 14px 10px;padding:12px}
+.ex .t{display:flex;gap:10px;align-items:center}
+.ex .im{width:44px;height:44px;border-radius:12px;background:var(--soft)}
+.ex .rw{display:flex;gap:6px;margin-top:8px}
+.ex .rw div{flex:1;height:38px;border-radius:12px;background:var(--input);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<h1>UIX-FIT-10 · макеты к замечаниям владельца</h1>
+<p class="lead">Только вид; логика, данные и состав экранов не меняются. Темы — реальные токены приложения. <b>Что смотреть:</b> панель-«монолит» (M1), записи без прокрутки (M2/M3), замеры и вес (M4), фильтры рецептов (M5), календарь (M6), баннер Health Connect (M7), шапка тренировки (M8), таймер (M9). После утверждения — реализация.</p>
+<div class="bar"><span class="lab">Тема</span>
+  <div class="seg" id="themes"><button data-th="wine" aria-pressed="true">Пыльная терракота · коралловый</button><button data-th="sage" aria-pressed="false">Шалфей и молоко</button></div></div>
+
+<div id="root"></div>
+
+<script>
+const P = {
+  home:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  food:'<path d="M4 3v7a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2V3"/><path d="M7 3v18"/><path d="M17 21V3c-2.5 1.5-4 4-4 8 0 2 1 3 4 3"/>',
+  gym:'<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>',
+  more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 3-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2 .7 3.5 2.5 3.5 5.7"/>',
+  cal:'<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
+  arch:'<rect x="3" y="4" width="18" height="4.5" rx="1.5"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  l:'<path d="m15 5-7 7 7 7"/>', r:'<path d="m9 5 7 7-7 7"/>', d:'<path d="m5 9 7 7 7-7"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  heart:'<path d="M12 20s-7.5-4.6-9-9.6C2 7 4.2 4.5 7 4.5c2 0 3.4 1 5 3 1.6-2 3-3 5-3 2.8 0 5 2.5 4 5.9-1.5 5-9 9.6-9 9.6z"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  timer:'<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5"/>',
+  pause:'<path d="M8 5v14M16 5v14"/>', skip:'<path d="M6 5l9 7-9 7zM18 5v14"/>',
+  share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>',
+  grid:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>'
+};
+const ic = (n, s) => `<svg class="ico" ${s?`style="width:${s}px;height:${s}px"`:''} viewBox="0 0 24 24">${P[n]}</svg>`;
+const status = (t='11:20') => `<div class="status"><span>${t}</span><span>● ● 71</span></div>`;
+const phone = (inner, cls='') => `<div class="phone ${cls}" data-t="wine">${status()}${inner}</div>`;
+const col = (cap, sub, body) => `<div class="col">${body}<div class="cap">${cap}${sub?`<small>${sub}</small>`:''}</div></div>`;
+const hdClient = (sub) => `<div class="hd"><div class="ib">${ic('l')}</div><div class="av">😎</div><div class="grow"><b>Бражник Дмитрий Влад…</b><small>${sub}</small></div><div class="ib">${ic('users')}</div></div>`;
+
+/* ----- панели ----- */
+const tabsNow = (items, on) => `<div class="tabs">${items.map((n,i)=>`<div class="tab ${i===on?'on':''}">${ic(n)}</div>`).join('')}</div>`;
+const tabsFlat = (items, on, badge) => `<div class="tabs">${items.map((it,i)=>`<div class="tab ${i===on?'on':''}"><span class="pl">${ic(it[0],22)}</span>${it[1]}${badge&&i===0?`<span class="n">${badge}</span>`:''}</div>`).join('')}</div>`;
+const TR = [['home','Главная'],['food','Питание'],['gym','Тренировки'],['more','Ещё']];
+const CL = [['users','Клиенты'],['cal','Календарь'],['arch','Архив']];
+const timerOne = () => `<div class="grip"></div><div class="tm"><div class="cp">Дмитрий <span>· Жим одной ногой</span></div>
+  <div class="ln"><div class="sd"><div class="bt">−15</div><div class="bt">+15</div></div><div class="t">1:32</div><div class="sd"><div class="bt">${ic('pause',20)}</div><div class="bt sk">${ic('skip',22)}</div></div></div></div>`;
+const timerSum = (tapName) => `<div class="grip"></div><div class="sum"><div class="lead2 ${tapName?'hl':''}">${ic('timer')}<span>Дмитрий ·</span></div><div class="tk">1:32</div></div>`;
+
+const clientList = (dock) => `<div class="hd" style="padding-left:16px"><div style="font-size:18px;font-weight:800;flex:1;color:var(--ink)">Дневник атлета</div><div class="ib">${ic('bell')}</div><div class="ib">${ic('menu')}</div></div>
+  <div class="card rings"><div><b>6</b>Занятий сегодня</div><div><b>41</b>Занятий на неделе</div><div><b>0</b>Кончается абонемент</div></div>
+  <div class="card clc"><div class="a">🗿</div><div class="grow"><b>Золотарёв Денис</b><small>38 лет · Ограничения</small></div>${ic('r')}</div>
+  <div class="card clc"><div class="a">😎</div><div class="grow"><b>Бражник Дмитрий</b><small>25 лет</small></div>${ic('r')}</div>
+  <div class="card clc"><div class="a">👷</div><div class="grow"><b>Василькевич Братислав</b><small>31 год</small></div>${ic('r')}</div>`;
+const searchPill = (bottom) => `<div class="sp" style="bottom:${bottom}px">${ic('menu',22)}${ic('search',20)}<span class="grow">Найти клиента</span><span class="plus">${ic('plus',22)}</span></div>`;
+
+const workoutBody = () => `<div class="card ex"><div class="t"><div class="im"></div><div class="grow"><b style="font-size:15px;font-weight:800">Жим одной ногой ›</b><div style="font-size:12px;color:var(--ink);font-weight:700">⏱ 3:00</div></div><div style="text-align:right;font-size:12px;font-weight:800;color:var(--ink)">0 кг · 0/4</div></div>
+  <div class="rw"><div></div><div></div><div></div></div><div class="rw"><div></div><div></div><div></div></div></div>`;
+
+/* ===== M1 ===== */
+const m1 = `<h2 id="m1">M1 · Нижняя панель — «монолит», слитая с экраном (пункт 1)</h2>
+<p class="lead">Как клавиатура Android: <b>один сплошной блок до краёв экрана</b>, без скруглённых углов, без отступов от краёв, без «капсул» и теней, тонкая линия сверху. Активная вкладка — мягкая «таблетка» только под значком, подпись видна всегда. Таймер и переключатель участников лежат <b>внутри того же блока</b>. Пилюля «поиск · фильтры · +» остаётся отдельной, как сейчас.</p>
+<div class="row">
+${col('Сейчас', 'скруглённый верх 28, капсулы вкладок',
+  phone(clientList()+searchPill(86)+`<div class="dockNow">${tabsNow(['users','cal','arch'],0)}<div class="gest"><i></i></div></div>`))}
+${col('Предложение · клиенты', 'панель плоская, пилюля поиска отдельно',
+  phone(clientList()+searchPill(92)+`<div class="flat">${tabsFlat(CL,0,23)}<div class="gest"><i></i></div></div>`))}
+${col('Предложение · тренировка + таймер', 'таймер внутри панели, развёрнут',
+  phone(hdClient('Дневник тренировки')+workoutBody()+`<div class="flat">${timerOne()}${tabsFlat(TR,2)}<div class="gest"><i></i></div></div>`))}
+${col('Предложение · таймер свёрнут', 'без стрелки; ручка — разворачивает',
+  phone(hdClient('Дневник тренировки')+workoutBody()+`<div class="flat">${timerSum(false)}${tabsFlat(TR,2)}<div class="gest"><i></i></div></div>`))}
+</div>`;
+
+/* ===== M2/M3 ===== */
+const calBg = `<div class="hd" style="padding-left:16px"><div style="font-size:18px;font-weight:800;flex:1">Календарь</div><div class="ib">${ic('bell')}</div><div class="ib">${ic('menu')}</div></div>`;
+const recSheet = (title, name, footer, date, time) => `<div class="dim"></div><div class="sheet" style="top:48px"><div class="gr"></div>
+  <div class="sh"><h3>${title}</h3><div class="ib">${ic('x')}</div></div>
+  <div class="blk"><div class="r2"><div class="arr">${ic('l',16)}</div><div class="pillfld grow">${ic('cal',18)}${date}</div><div class="arr">${ic('r',16)}</div></div>
+    <div class="r2"><div class="mini">−30</div><div class="pillfld grow">${ic('clock',18)}${time}</div><div class="mini">+30</div></div>
+    <div class="opts" style="--n:4"><div class="opt">30 мин</div><div class="opt on">60 мин</div><div class="opt">90 мин</div><div class="opt">120 мин</div></div></div>
+  <div class="blk"><span class="lab">Участник</span>
+    <div class="fld"><span>😎</span><span class="nm">${name}</span>${ic('search')}</div>
+    <div class="sw"><div class="tx"><b>Записать без списания</b><small>Учёт занятий для клиента ведётся вне приложения или не ведётся</small></div><div class="tg"></div></div></div>
+  <div class="blk"><span class="lab">Тип занятия</span>
+    <div class="opts" style="font-size:12px"><div class="opt on" style="font-size:12px">Персональная</div><div class="opt" style="font-size:12px">Первичный инструктаж</div><div class="opt" style="font-size:12px">Консультация</div><div class="opt" style="font-size:12px">Гостевой визит</div></div>
+    <div class="fld p">Заметка · необязательно</div></div>
+  <div class="btns">${footer}</div>
+  <div class="gest" style="height:6px"></div></div>`;
+const m2 = `<h2 id="m2">M2 · «Новая запись» и M3 · «Запись» — целиком на экране, без прокрутки (пункт 2)</h2>
+<p class="lead">Все блоки прежние (участник, «без списания», дата, время ±30, длительность, тип, заметка, кнопки), но плотнее: поиск и выбранный участник — одно поле, пояснение к переключателю — мелкой подписью в его строке, дата и время — одна карточка, кнопки — один ряд. Высота листа ≈ 640 dp.</p>
+<div class="row">
+${col('Новая запись', 'выбор участника — поле поиска; список результатов выпадает поверх', phone(calBg+recSheet('Новая запись','Бражник Дмитрий Владимирович',`<div class="bn sc">Отмена</div><div class="bn pr w2">Записать</div>`,'пятница, 13 ноября','15:00–16:00')))}
+${col('Запись (изменение)', 'в одном ряду: Удалить запись · Отмена · Сохранить', phone(calBg+recSheet('Запись','Тюленев Алексей',`<div class="bn dg" style="flex:1.6;font-size:13px">Удалить запись</div><div class="bn sc" style="font-size:13px">Отмена</div><div class="bn pr" style="flex:1.2;font-size:13px">Сохранить</div>`,'среда, 11 ноября','13:00–14:00')))}
+</div>`;
+
+/* ===== M4 ===== */
+const fieldTf = (l, v) => `<div class="tf"><small>${l}</small><div class="fld ${v?'':'p'}">${v||'—'}</div></div>`;
+const m4 = `<h2 id="m4">M4 · Внесение замеров и вес до сотых (пункты 7 и 4)</h2>
+<p class="lead">Окно замеров — лист в общем стиле (как «Новая запись»): дата-чип в шапке, одиночные обхваты сеткой 3 в ряд, парные «левое / правое» (по роду: левое плечо, левая голень) — компактными карточками, всё без прокрутки. Вес за день принимает до сотых: «88,35».</p>
+<div class="row">
+${col('Новые замеры', 'обхваты, см', phone(calBg+`<div class="dim"></div><div class="sheet" style="top:48px"><div class="gr"></div>
+  <div class="sh"><h3>Новые замеры</h3><div class="chp" style="height:36px">${ic('cal')}11 ноя</div><div class="ib">${ic('x')}</div></div>
+  <p class="hint">Все обхваты — в см. Левую и правую стороны вносите отдельно; пустое поле при исправлении удаляет значение.</p>
+  <div class="blk"><div class="grid3">${fieldTf('Шея','')}${fieldTf('Плечи','')}${fieldTf('Грудь','')}${fieldTf('Талия','')}${fieldTf('Живот','')}${fieldTf('Бёдра','')}</div></div>
+  <div class="grid3" style="grid-template-columns:1fr 1fr;gap:8px">
+    <div class="pair"><b>Плечо</b><div class="two">${fieldTf('Левое','')}${fieldTf('Правое','')}</div></div>
+    <div class="pair"><b>Предплечье</b><div class="two">${fieldTf('Левое','')}${fieldTf('Правое','')}</div></div>
+    <div class="pair"><b>Бедро</b><div class="two">${fieldTf('Левое','')}${fieldTf('Правое','')}</div></div>
+    <div class="pair"><b>Голень</b><div class="two">${fieldTf('Левая','')}${fieldTf('Правая','')}</div></div></div>
+  <div class="btns" style="margin-top:6px"><div class="bn sc">Отмена</div><div class="bn pr">Сохранить</div></div><div class="gest" style="height:6px"></div></div>`))}
+${col('Вес за день', 'ввод до сотых: «88,35»', phone(hdClient('Главная')+`<div class="dim"></div><div class="sheet"><div class="gr"></div>
+  <div class="sh"><h3>Вес за день</h3><div class="ib">${ic('x')}</div></div>
+  <div class="blk"><span class="lab">Вес</span><div class="r2"><div class="fld grow" style="justify-content:center;font-size:20px;font-weight:800;height:52px;border-color:var(--acc)">88,35</div><b>кг</b></div>
+  <p class="hint">Можно с двумя знаками после запятой, например 85,45.</p></div>
+  <div class="btns"><div class="bn pr">Сохранить</div></div><div class="gest" style="height:6px"></div></div>`))}
+</div>`;
+
+/* ===== M5 ===== */
+const chips3 = (a, on) => `<div class="ch">${a.map((t,i)=>`<div class="opt ${i===on?'on':''}">${t}</div>`).join('')}</div>`;
+const macro = (n, a, b, l, r) => `<div class="mc"><b>${n}</b><div class="fld">${a}</div><span class="u">—</span><div class="fld">${b}</div><span class="u">%</span></div><div class="slider"><i style="left:${l}%;right:${r}%"></i><u style="left:calc(${l}% - 9px)"></u><u style="right:calc(${r}% - 9px)"></u></div>`;
+const hdr = (t, u) => `<div class="mc"><b style="width:auto;flex:1;font-size:13px">${t}</b><div class="fld" style="flex:none;width:54px;height:30px">от</div><span class="u">—</span><div class="fld" style="flex:none;width:54px;height:30px">до</div><span class="u" style="width:26px">${u}</span></div>`;
+const rng = (n, a, b, u, one) => `<div class="mc"><b style="width:auto;flex:1;font-weight:700;color:var(--t2)">${n}</b>${one?'':`<div class="fld" style="flex:none;width:58px">${a||'от'}</div><span class="u">—</span>`}<div class="fld" style="flex:none;width:58px">${b||(one?'до':'до')}</div><span class="u" style="width:26px">${u}</span></div>`;
+const m5 = `<h2 id="m5">M5 · Фильтры рецептов — тот же состав и порядок, вид + свои диапазоны калорий и времени, без прокрутки (пункт 10)</h2>
+<p class="lead">Окно остаётся диалогом по центру с теми же блоками: «Калории за порцию», «Время приготовления», «Доли БЖУ» (от / до и ползунок), внизу «Сбросить» и «Применить». Варианты — по три в ряд, поля «от / до» — в одну строку с названием. <b>Новое по просьбе владельца:</b> свой диапазон калорий (от / до, ккал); для времени — свой диапазон (от / до, мин) и «Подготовка не дольше, мин» (в рецепте подготовка и готовка хранятся отдельно).</p>
+<div class="row">
+${col('Фильтры рецептов', '', phone(`<div class="hd" style="padding-left:16px"><div style="font-size:18px;font-weight:800;flex:1">Рецепты</div></div><div class="dim"></div>
+  <div class="dlg"><div class="sh" style="height:36px"><h3 style="font-size:17px">Фильтры рецептов</h3><div class="ib" style="width:36px;height:36px">${ic('x')}</div></div>
+   <div class="blk">${hdr('Калории за порцию','ккал')}${chips3(['Любые','Менее 100','100–250','250–500','Более 500'],0)}</div>
+   <div class="blk">${hdr('Время приготовления','мин')}${chips3(['Любое время','Менее 15 мин','15–30 мин','30–60 мин','Более 60 мин'],0)}${rng('Подготовка не дольше','','','мин',true)}</div>
+   <div class="blk"><b>Доли БЖУ, %</b>${macro('Белки',0,100,0,0)}${macro('Жиры',0,100,0,0)}${macro('Углеводы',0,100,0,0)}</div>
+   <div class="btns"><div class="bn sc">Сбросить</div><div class="bn pr">Применить</div></div></div>`))}
+</div>`;
+
+/* ===== M6 ===== */
+const days = (cells) => cells.map(c => `<span class="${c.c||''}"><b>${c.d}</b></span>`).join('');
+const nov = []; [26,27,28,29,30,31].forEach(d=>nov.push({d,c:'o'})); for(let d=1; d<=30; d++) nov.push({d, c: d===11?'td':d===13?'sel':(d>11?'':'')});
+for(let d=1; d<=6; d++) nov.push({d,c:'o'});
+const m6 = `<h2 id="m6">M6 · Выбор даты — наш календарь вместо системного (пункт 8)</h2>
+<p class="lead">Поведение как у системного календаря Android (месяц сеткой, стрелки, выбор месяца и года), но вид в стиле приложения; один и тот же лист во всех местах, где сейчас системное окно: запись, замеры, дата тренировки, абонемент, «Вчера·Сегодня·Завтра». Неделя с понедельника, русские названия, недоступные даты (будущее у даты тренировки) приглушены.</p>
+<div class="row">
+${col('Месяц', 'нажатие на «Ноябрь 2026» открывает выбор года', phone(hdClient('Дневник тренировки')+`<div class="dim"></div><div class="sheet"><div class="gr"></div>
+  <div class="sh"><h3>Дата тренировки</h3><div class="ib">${ic('x')}</div></div>
+  <div class="blk cal"><div class="mh"><div class="arr">${ic('l',18)}</div><div class="ttl">Ноябрь 2026 ${ic('d',16)}</div><div class="arr">${ic('r',18)}</div></div>
+   <div class="wd"><span>ПН</span><span>ВТ</span><span>СР</span><span>ЧТ</span><span>ПТ</span><span>СБ</span><span>ВС</span></div><div class="dg">${days(nov)}</div></div>
+  <div class="btns"><div class="bn sc">Отмена</div><div class="bn pr">Готово</div></div><div class="gest" style="height:6px"></div></div>`))}
+${col('Выбор года и месяца', '', phone(hdClient('Дневник тренировки')+`<div class="dim"></div><div class="sheet"><div class="gr"></div>
+  <div class="sh"><h3>Дата тренировки</h3><div class="ib">${ic('x')}</div></div>
+  <div class="blk cal"><div class="mh"><div class="arr">${ic('l',18)}</div><div class="ttl">2026 ${ic('d',16)}</div><div class="arr">${ic('r',18)}</div></div>
+   <div class="mgrid">${['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'].map(m=>`<div class="opt ${m==='Ноя'?'on':''}">${m}</div>`).join('')}</div></div>
+  <div class="btns"><div class="bn sc">Отмена</div><div class="bn pr">Готово</div></div><div class="gest" style="height:6px"></div></div>`))}
+</div>`;
+
+/* ===== M7 ===== */
+const m7 = `<h2 id="m7">M7 · Предложение подключить Health Connect на главной (пункт 5)</h2>
+<p class="lead">Баннер по макету OnlyFits под «Данными дня» — на главной любой карточки, пока Health Connect не привязан ни к одной; после привязки исчезает у остальных. «Подключить» открывает тот же лист подтверждения («для себя»), «Не сейчас» скрывает баннер.</p>
+<div class="row">
+${col('Главная клиента', '', phone(hdClient('Главная')+`<div class="page"><div style="display:flex;gap:6px;margin:4px 0 10px"><div class="opt grow" style="height:40px">Вчера</div><div class="opt on grow" style="height:40px">Сегодня</div><div class="opt grow" style="height:40px">Завтра</div></div></div>
+  <div class="card" style="margin:0 14px 10px;padding:12px"><span class="lab">Абонемент</span><div style="font-weight:700;color:var(--t2);margin-top:2px">Учёт тренировок не ведётся</div></div>
+  <div class="card" style="margin:0 14px 10px;padding:12px"><span class="lab">Данные дня</span><div class="rings" style="margin:8px 0 0;padding:0"><div><b>—</b>Шаги</div><div><b>—</b>Сон</div><div><b>2 114</b>Расход</div></div></div>
+  <div class="card hcb"><div class="hi">${ic('heart',24)}</div><div class="grow"><b>Health Connect не подключён</b><p>Шаги, сон и расход калорий будут записываться сами. Данные читаются с этого телефона.</p><div class="r"><div class="bn pr">Подключить</div><div class="bn" style="color:var(--ink);background:transparent">Не сейчас</div></div></div></div>
+  <div class="flat">${tabsFlat(TR,0)}<div class="gest"><i></i></div></div>`))}
+</div>`;
+
+/* ===== M8 ===== */
+const wkHead = (week, dateTxt, dim, extraNote) => `<div class="card wk"><div class="ti"><div class="st"></div><h4>Ноги</h4><div class="vol">ОБЪЁМ<b>0 кг</b></div></div>
+  <div class="mr"><span class="w">Неделя ${week}</span><span class="chp sh ${dim?'dm':''}">${ic('cal')}${dateTxt}</span><span class="chp stt">● Не начата</span></div>
+  <div class="mr"><span class="chp ${dim?'dm':''}">${ic('clock')}Начало ${dim?'—':'11:10'}</span><span class="chp ${dim?'dm':''}">${ic('clock')}Окончание —</span></div>
+  <div style="font-size:12px;color:var(--t2);height:17px">${extraNote}</div>
+  <div class="acts"><div>${ic('plus')}Добавить<br>упражнение</div><div>${ic('grid')}Обзор<br>программы</div><div>${ic('share')}Поделиться</div></div>
+  <div class="weeks"><div class="on"><b>Неделя ${week}</b>Индивид.<br><span style="color:var(--ink);font-weight:800">Не начата</span></div><div><b>Неделя ${week+1}</b>Индивид.<br><b style="font-size:12px;display:inline">Не начата</b></div><div><b>Нед…</b></div></div></div>`;
+const m8 = `<h2 id="m8">M8 · Шапка тренировки — строки не переносятся, высота одна (пункт 14)</h2>
+<p class="lead">Раньше «Дата неизвестна» вытесняла «Не начата» на вторую строку, и высота шапки менялась при переключении недель — экран «прыгал». Теперь первая строка всегда одна: «Неделя · дата · статус», для неизвестной даты подпись «Без даты»; подсказка и строка времени занимают место всегда. Пунктир — одинаковая линия низа шапки у обеих недель.</p>
+<div class="row">
+${col('Неделя 5 · дата не указана', 'Без даты', phone(hdClient('Дневник тренировки')+wkHead(5,'Без даты',true,'Для времени сначала укажите дату')+`<div class="guide" style="top:368px"><span>одна линия</span></div>`))}
+${col('Неделя 3 · 11 ноября', '11 ноя', phone(hdClient('Дневник тренировки')+wkHead(3,'11 ноя',false,'')+`<div class="guide" style="top:368px"><span>одна линия</span></div>`))}
+</div>`;
+
+/* ===== M9 ===== */
+const strip = (inner, h) => `<div class="strip" data-t="wine" style="height:${h}px">${inner}</div>`;
+const m9 = `<h2 id="m9">M9 · Таймер: следует за пальцем и быстрый переход к упражнению (пункт 12)</h2>
+<p class="lead">Ручка тянется <b>вслед за пальцем</b>: высота панели меняется во время движения (карточки и строка с таймерами плавно перекрываются), после отпускания — короткая доводка 150–200 мс с учётом скорости; быстрый свайп сворачивает или разворачивает сразу. Выезд таймера при первом запуске — тоже быстрый. <b>В свёрнутой строке нажатие на имя клиента ведёт к упражнению</b> и панель не разворачивает; ручка и пилюля со временем разворачивают.</p>
+<div class="row">
+${col('Развёрнут', '', strip(`<div class="flat" style="position:relative">${timerOne()}${tabsFlat(TR,2)}<div class="gest"><i></i></div></div>`, 200))}
+${col('Тянем вниз — панель идёт за пальцем', 'высота = положение пальца', strip(`<div class="flat" style="position:relative"><div class="grip"></div><div class="tm" style="opacity:.45;transform:scale(.97)"><div class="cp">Дмитрий <span>· Жим одной ногой</span></div><div class="ln" style="height:46px;overflow:hidden"><div class="sd"><div class="bt">−15</div><div class="bt">+15</div></div><div class="t">1:32</div><div class="sd"><div class="bt">${ic('pause',20)}</div><div class="bt sk">${ic('skip',22)}</div></div></div></div>${tabsFlat(TR,2)}<div class="gest"><i></i></div><div class="finger" style="left:160px;top:6px"></div></div>`, 164))}
+${col('Свёрнут', 'пунктир: нажатие на имя клиента → к упражнению (панель не разворачивается); ручка или время → развернуть', strip(`<div class="flat" style="position:relative">${timerSum(true)}${tabsFlat(TR,2)}<div class="gest"><i></i></div></div>`, 128))}
+</div>`;
+
+const SECTIONS = { m1, m2, m4, m5, m6, m7, m8, m9 };
+// ?s=m2 — показать один раздел (для проверки и печати); без параметра — все.
+const only = new URLSearchParams(location.search).get('s');
+document.getElementById('root').innerHTML = only && SECTIONS[only] ? SECTIONS[only] : Object.values(SECTIONS).join('');
+const setTheme = (t) => { document.querySelectorAll('.phone,.strip').forEach(p => p.dataset.t = t);
+  document.querySelectorAll('#themes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.th === t))); };
+document.querySelectorAll('#themes button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.th)));
+</script>
+</body>
+</html>
